@@ -124,6 +124,11 @@ export class App {
 			cameraBob: loadCameraBob(),
 		};
 		this.qs = new URLSearchParams( location.search );
+		this.isSandbox = !! globalThis.document?.documentElement?.classList?.contains( 'is-sandbox' ) && ! this.qs.has( 'vr' );
+		if ( this.isSandbox ) {
+			this.qs.set( 'nostory', '' );
+			this.qs.set( 'lamp', '' );
+		}
 		if ( this.qs.has( 'morningPreview' ) ) this.qs.set( 'setting', 'flannan' );
 		if ( this.qs.has( 'stormPreview' ) || this.qs.has( 'returningLightPreview' ) || this.qs.has( 'coastPreview' ) || this.qs.has('laterWatchPreview') ) this.qs.set( 'setting', 'flannan' );
 		if ( this.qs.has( 'weatherObservationsPreview' ) ) this.qs.set( 'setting', 'flannan' );
@@ -1041,7 +1046,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 			this.playground.toggle();
 		}
 		if ( this.input.hit( 'KeyF' ) ) this.setFreeCam( ! this.freeCam );
-		if ( this.input.hit( 'KeyT' ) ) this.toggleTime();
+		if ( ! this.multiplayer && this.input.hit( 'KeyT' ) ) this.toggleTime();
 		if ( this.input.hit( 'KeyL' ) ) {
 
 			if ( this.handLamp ) this.toggleHandLamp();
@@ -1060,7 +1065,8 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 			if ( this.ui ) this.ui.ui.toast( this.audio.muted ? 'Sound off' : 'Sound on' );
 
 		}
-		this.extremeSea?.update( dt );
+		if ( this.multiplayer ) this.multiplayer.advanceSea( dt );
+		else this.extremeSea?.update( dt );
 		this.keeperSafety?.beforeFrame( dt );
 		this.boatCtl.update( dt );
 		this.boatSpray.update( dt );
@@ -1070,6 +1076,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		else if ( ! this.story?.aboard && ! this.story?.islandReveal?.active && ! this.story?.towerTravel?.active && ! this.story?.cinematic && ! this.story?.cutsceneReview?.active ) this.player.update( dt );
 		if ( this.game ) this.game.update( dt );
 		if ( this.weatherPreview ) this.weatherPreview.update( dt );
+		this.multiplayer?.update( dt );
 		// the first night (src/story/Story.js) keeps the clock, the weather and the lamp; without it (the
 		// review shots) the lamp just burns
 		if ( this.story ) this.story.update( dt );

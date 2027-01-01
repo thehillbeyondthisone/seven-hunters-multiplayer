@@ -3,13 +3,15 @@
 <head>
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-	<title>Seven Hunters</title>
-	<meta name="description" content="Seven Hunters: a night alone keeping the light on Eilean Mòr, the Flannan Isles, January 1901. A WebGPU demo." />
+	<title>Two Keepers · Seven Hunters</title>
+	<meta name="description" content="Explore Eilean Mòr with a friend. A two-player WebGPU island sandbox with spatial voice, storms and tsunamis." />
 	<script>
 		// ?setting=tidewater: the island fishing game this began as (its own loader text and key art)
 		if ( /[?&]setting=tidewater\b/.test( location.search ) ) document.documentElement.classList.add( 'is-tidewater' );
 		// the story itself loads under the chart (public/ui/chart); studies, explorations and VR keep the plain loader
-		else if ( ! /[?&](\w*Preview|playground|disco|devWeapons|simulation|seaDread|vr|bench|nostory)\b/.test( location.search ) ) document.documentElement.classList.add( 'is-chart' );
+		else if ( ! /[?&](\w*Preview|playground|disco|devWeapons|simulation|seaDread|vr|bench|nostory)\b/.test( location.search ) ) {
+			document.documentElement.classList.add( new URLSearchParams( location.search ).has( 'story' ) ? 'is-chart' : 'is-sandbox' );
+		}
 	</script>
 	<link rel="preconnect" href="https://fonts.googleapis.com" />
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -41,9 +43,9 @@
 				<p class="loader-kicker tw-only">An island fishing game</p>
 				<h1 class="loader-title tw-only">TIDEWATER</h1>
 				<p class="loader-tagline tw-only">Take the boat out, work the reef and the deep water, and sell your catch to Joe before dark.</p>
-				<p class="loader-kicker sh-only">Eilean Mòr, the Flannan Isles · January 1901</p>
-				<h1 class="loader-title sh-only">Seven Hunters</h1>
-				<p class="loader-tagline sh-only">Three keepers vanished from this rock in December. The Board needs the light kept. Tonight it is yours.</p>
+				<p class="loader-kicker sh-only">Seven Hunters · Eilean Mòr</p>
+				<h1 class="loader-title sh-only">Two Keepers</h1>
+				<p class="loader-tagline sh-only">A lighthouse, a friend and the Atlantic at your feet.</p>
 			</div>
 			<div class="loader-panel">
 				<div class="loader-row">
@@ -55,10 +57,10 @@
 				<div class="loader-tips">
 					<span class="loader-tip-label">Tip</span>
 					<div class="loader-tip-list sh-only">
-						<p class="loader-tip">The light is lit at sunset and put out at sunrise. Between, it must not fail.</p>
-						<p class="loader-tip">Hold <kbd>E</kbd> to light the lamp and to wind the machine: the prompt fills while you hold.</p>
-						<p class="loader-tip">The machine that turns the lens runs down in three hours. A bell warns you.</p>
-						<p class="loader-tip">Once you have the telescope, hold the right mouse button to look through it.</p>
+						<p class="loader-tip">Choose Invite a friend on the island and send the link privately.</p>
+						<p class="loader-tip">With headphones on, turn toward your friend’s voice to find them.</p>
+						<p class="loader-tip">Press <kbd>V</kbd> to turn your microphone on or off once connected.</p>
+						<p class="loader-tip">Watch the horizon at the west landing. The second wave is the biggest.</p>
 						<p class="loader-tip">Press <kbd>L</kbd> for your hand lamp. The tower is dark inside.</p>
 						<p class="loader-tip">Gallan Head, on Lewis, is 33 km east. You can only see her light when the air is clear.</p>
 					</div>

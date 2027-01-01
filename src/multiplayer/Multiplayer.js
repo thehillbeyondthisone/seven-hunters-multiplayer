@@ -1,0 +1,171 @@
+import { Interact } from '../story/Interact.js';
+import { TOWER, updateDoor } from '../world/flannan/Station.js';
+import { Partner } from './Partner.js';
+import { Voice } from './Voice.js';
+import { Surge } from './Surge.js';
+import { invitation, newKey } from './Signal.js';
+import { Link } from './Link.js';
+import { Watch, validPose, follow } from './Watch.js';
+import { CrewPanel } from './CrewPanel.js';
+
+export class Multiplayer {
+	constructor( app ) {
+		this.app = app;
+		this.voice = new Voice( app );
+		this.partner = new Partner( app );
+		this.surge = new Surge( app );
+		this.key = invitation( location.hash );
+		this.doors = app.village.station.moving.doors;
+		this.interact = new Interact( app );
+		for ( const d of this.doors ) this.interact.add( {
+			id: d.name, at: d.center, reach: 2.4, size: Math.max( .45, d.width / 2 ),
+			text: () => ( d.target ? 'Shut' : 'Open' ) + ( /gate/i.test( d.name ) ? ' gate' : ' door' ),
+			use: () => this.action( 'door', d.name ),
+		} );
+		this.watch = new Watch( new Map( this.doors.map( d => [ d.name, !! d.target ] ) ), () => this.apply() );
+		this.apply();
+		this.seq = this.nextMove = this.nextSync = 0;
+		this.remote = this.target = null;
+		this.place( 'west', !! this.key );
+		this.panel = new CrewPanel( this );
+		if ( app.audio ) {
+			const existing = app.audio.onKeeperStep;
+			app.audio.onKeeperStep = surface => {
+				existing?.( surface );
+				if ( this.connected ) this.link.send( { type: 'step', surface } );
+			};
+		}
+		window.addEventListener( 'pagehide', () => this.link?.close() );
+	}
+
+	get connected() { return !! this.link?.connected; }
+	get guest() { return this.link && ! this.link.host; }
+	get weather() { return this.watch.weather; }
+
+	start() {
+		this.started = true;
+		this.voice.unlock();
+		this.panel.root.hidden = false;
+		if ( this.key ) {
+			history.replaceState( history.state, '', location.pathname + location.search );
+			this.link = new Link( this, false );
+			this.status( 'Finding the host…' );
+			this.link.start( this.key );
+		}
+		this.panel.refresh();
+	}
+
+	invite() {
+		if ( this.link ) return;
+		const key = newKey(), url = new URL( location.href );
+		url.hash = 'crew=' + key;
+		this.link = new Link( this, true );
+		this.status( 'Opening an invitation…' );
+		this.panel.share( url.href );
+		this.link.start( key );
+	}
+
+	status( text ) { this.panel.message.textContent = text; }
+
+	joined() {
+		this.status( 'Two keepers ashore' );
+		this.key = null;
+		this.nextSync = 0;
+		if ( ! this.guest ) this.link.send( this.watch.snapshot() );
+		this.panel.refresh();
+	}
+
+	left( reason ) {
+		this.watch.local();
+		this.remote = this.target = this.link = this.key = null;
+		this.status( reason );
+		this.panel.refresh();
+		this.panel.collapse( false );
+	}
+
+	place( name, guest = !! this.guest ) {
+		const a = this.app, p = a.player;
+		a.setFreeCam( false );
+		p.mode = 'walk';
+		p.busy = p.grounded = false;
+		p.velocity.set( 0, 0, 0 );
+		p.waterMean = p._camY = null;
+		const [ x, z, yaw, pitch ] = {
+			west: guest ? [ -307.5, 89.6, 1.85, -.13 ] : [ -304, 87, 1.85, -.13 ],
+			yard: [ guest ? -8 : -10, 15, -.58, .3 ],
+			room: [ guest ? -7 : -5, 2, .2, -.12 ],
+		}[ name ];
+		p.position.set( x, name === 'room' ? TOWER.floor : a.terrainData.heightAt( x, z ) + .05, z );
+		p.yaw = yaw;
+		p.pitch = pitch;
+		p.update( 0 );
+		a.cameraCut();
+	}
+
+	apply() {
+		const { app, watch } = this;
+		if ( ! app.seaWeather.active || app.seaWeather.model.preset !== watch.weather ) app.seaWeather.select( watch.weather );
+		app.settings.timeSpeed = 0;
+		app.settings.timeOfDay = watch.light;
+		for ( const d of this.doors ) {
+			const open = watch.doors.get( d.name );
+			if ( !! d.target !== open ) app.stationSound?.door( d.name, open, d.center );
+			d.target = Number( open );
+		}
+		this.panel?.refresh();
+	}
+
+	action( key, value ) {
+		if ( this.guest ) {
+			if ( this.connected ) this.link.send( { type: 'request', key, value } );
+			return;
+		}
+		if ( key === 'wave' && ! this.surge.available ) return;
+		if ( this.watch.change( key, value ) && this.connected ) this.link.send( this.watch.snapshot() );
+	}
+
+	receive( msg, movement ) {
+		if ( movement ) {
+			if ( validPose( msg ) && ( ! this.target || msg.seq > this.target.seq ) ) this.target = msg;
+			return;
+		}
+		const w = this.watch;
+		if ( msg.type === 'step' && this.remote && [ 'sand', 'wetsand', 'rock', 'grass', 'wood', 'water' ].includes( msg.surface ) ) {
+			const { x, feetY, z } = this.remote;
+			if ( this.app.camera.position.distanceTo( this.remote ) < 23 )
+				this.app.audio?._shotAt( 'step_' + msg.surface, 'step', x, feetY + .1, z, -45, .96 + Math.random() * .08, 0, 2 );
+		} else if ( this.guest ) {
+			if ( msg.type === 'island' ) w.accept( msg );
+			if ( msg.type === 'pong' ) w.sync( msg.sent, msg.now );
+		} else if ( msg.type === 'request' ) this.action( msg.key, msg.value );
+		else if ( msg.type === 'ping' && Number.isFinite( msg.sent ) ) this.link.send( { type: 'pong', sent: msg.sent, now: w.now() } );
+	}
+
+	advanceSea( dt ) {
+		const elapsed = this.watch.elapsed;
+		if ( ! this.guest && elapsed >= this.surge.duration ) this.action( 'wave', false );
+		this.surge.update( dt, elapsed );
+	}
+
+	update( dt ) {
+		const { app, watch, link } = this;
+		this.interact.enabled = this.started && ! app.freeCam;
+		this.interact.update( dt );
+		for ( const door of this.doors ) updateDoor( door, dt );
+		const now = watch.now();
+		if ( this.connected && now >= this.nextMove ) {
+			const { x, y, z } = app.camera.position, { yaw, pitch } = app.freeCam ? app.fly : app.player;
+			link.send( { x, y, z, yaw, pitch, feetY: app.freeCam ? y - 1.62 : app.player.position.y,
+				mode: app.freeCam ? 'fly' : app.player.mode, seq: ++this.seq, mic: this.voice.micOn }, true );
+			this.nextMove = now + .045;
+		}
+		if ( this.connected && now >= this.nextSync ) {
+			link.send( this.guest ? { type: 'ping', sent: now } : watch.snapshot() );
+			this.nextSync = now + 3;
+		}
+		this.remote = follow( this.remote, this.target, dt );
+		this.voice.update( dt, this.remote );
+		this.partner.update( dt, this.remote, this.voice.speaking );
+		if ( this.started ) this.panel.update();
+	}
+}

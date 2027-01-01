@@ -6,6 +6,8 @@
     "dev:vr": "node tools/xr/serve.mjs",
     "dev:mobile": "node tools/mobile/serve.mjs",
     "test:mobile": "node test/mobile-input.mjs",
+    "test:multiplayer": "node test/multiplayer.mjs && node test/voice.mjs && node test/surge.mjs && node test/partner.mjs",
+    "test:multiplayer:browser": "node test/multiplayer-browser.mjs",
     "test:pipelines": "node test/pipeline-sharing.mjs",
     "test:loading": "node test/scene-warmup.mjs && node test/packed-models.mjs && node test/pipeline-sharing.mjs",
     "test:resolution": "node test/adaptive-resolution.mjs",
@@ -80,5 +82,8 @@
   },
   "license": "MIT",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "mqtt": "^5.18.1"
+  }
 }

@@ -24,6 +24,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check multiplayer state, voice and shared waves
+        run: |
+          node test/multiplayer.mjs
+          node test/voice.mjs
+          node test/surge.mjs
       - name: Check the playable night
         run: |
           node test/game-logic.mjs

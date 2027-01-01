@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { Watch, validPose, follow } from '../src/multiplayer/Watch.js';
+import { invitation, newKey, Signal } from '../src/multiplayer/Signal.js';
+
+let time = 100;
+const make = skew => new Watch( new Map( [ [ 'house', false ], [ 'gate', true ] ] ), () => {}, () => time + skew );
+const host = make( 0 ), guest = make( 545 );
+host.change( 'door', 'house' );
+host.change( 'weather', 'gale' );
+host.change( 'light', 22 );
+assert.ok( host.change( 'wave', true ) );
+time += 25;
+assert.equal( host.change( 'wave', true ), false );
+guest.accept( host.snapshot() );
+assert.equal( guest.elapsed, 24.75 );
+assert.equal( guest.weather, 'gale' );
+assert.equal( guest.light, 22 );
+assert.deepEqual( guest.doors, host.doors );
+guest.accept( { ...host.snapshot(), light: 12.4, doors: [ 'true', false ] } );
+assert.equal( guest.light, 22 );
+assert.equal( host.change( 'weather', '__proto__' ), false );
+assert.equal( host.change( 'door', 'arbitrary' ), false );
+assert.equal( host.change( 'wave', 1 ), false );
+guest.sync( guest.now() - .2, host.now() - .1 );
+time += 3;
+assert.ok( Math.abs( guest.elapsed - host.elapsed ) < .001 );
+guest.local();
+assert.ok( Math.abs( guest.elapsed - host.elapsed ) < .001 );
+host.change( 'wave', false );
+guest.accept( host.snapshot() );
+assert.equal( guest.elapsed, null );
+
+const walk = { seq: 1, x: 1, y: 2, z: 3, yaw: 3.14, pitch: 0, feetY: .4, mode: 'walk', mic: false };
+assert.ok( validPose( walk ) );
+for ( const invalid of [ { x: NaN }, { y: -900 }, { mode: 'admin' }, { yaw: Infinity }, { mic: 1 } ] )
+	assert.ok( ! validPose( { ...walk, ...invalid } ) );
+const pose = follow( { ...walk }, { ...walk, x: 2, yaw: -3.14 }, .025 );
+assert.ok( pose.x > 1 && pose.x < 2 && pose.yaw > 3.14, 'take the short path around north' );
+assert.equal( follow( pose, { ...walk, z: 300 }, .016 ).z, 300 );
+assert.equal( follow( pose, null, .016 ), null );
+
+const secret = newKey();
+assert.equal( invitation( '#crew=' + secret ), secret );
+assert.equal( invitation( '#crew=small' ), null );
+const received = [];
+const signal = new Signal( msg => received.push( msg ) );
+signal.key = await crypto.subtle.generateKey( { name: 'AES-GCM', length: 256 }, false, [ 'encrypt', 'decrypt' ] );
+let packet;
+signal.local = { postMessage( m ) { packet = m.payload; }, close() {} };
+await signal.send( { type: 'hello' } );
+await signal.read( packet );
+assert.deepEqual( received, [ { type: 'hello' } ] );
+packet[ 14 ] ^= 1;
+await signal.read( packet );
+signal.close();
+assert.equal( received.length, 1 );
+console.log( 'PASS shared island state, clock offsets, late joins, pose interpolation and invite transport.' );

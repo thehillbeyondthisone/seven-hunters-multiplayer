@@ -148,7 +148,7 @@ app.init( ( p, text, until ) => ui.setLoading( p, text, until ) ).then( async ()
 	}
 	// (before the story, which keeps the field of view it finds)
 	if ( bookView ) app.book = ui.book = new GameBook( app, bookView );
-	if ( ! app.isVRPreview && ! app.qs.has( 'bench' ) ) app.devMenu = new ( await import( './dev/DebugMenu.js' ) ).DebugMenu( app );
+	if ( ! app.isVRPreview && ! app.qs.has( 'bench' ) && ! app.isSandbox ) app.devMenu = new ( await import( './dev/DebugMenu.js' ) ).DebugMenu( app );
 	// the first night on Eilean Mòr (the demo): not in the benchmark or the review shots, nor with ?nostory
 	const story = app.flannan && ! app.qs.has( 'bench' ) && ! app.qs.has( 'nostory' );
 	if ( story ) {
@@ -158,6 +158,7 @@ app.init( ( p, text, until ) => ui.setLoading( p, text, until ) ).then( async ()
 		if ( ! app.qs.has( 'bench' ) && ! app.qs.has( 'vr' ) ) app.story.setTitleView( true );
 
 	}
+	if ( app.isSandbox ) app.multiplayer = new ( await import( './multiplayer/Multiplayer.js' ) ).Multiplayer( app );
 	ui.setLoading( 1, 'Ready' );
 	if ( bookView ) {
 
@@ -192,9 +193,10 @@ app.init( ( p, text, until ) => ui.setLoading( p, text, until ) ).then( async ()
 	await ui.showStartOverlay( () => {
 
 		// Story screens need a free cursor. Capture it when their final page closes.
-		if ( ! app.story ) app.input.requestLock();
+		if ( ! app.story && ! app.multiplayer ) app.input.requestLock();
 		if ( app.audio ) app.audio.resume();
 		app.mobile?.start();
+		app.multiplayer?.start();
 
 	} );
 	if ( app.story ) app.story.start();

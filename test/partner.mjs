@@ -1,0 +1,80 @@
+import './headless.mjs';
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { installBrowser } from '../tools/shots/browser.mjs';
+import { GPU } from '../src/engine/gpu/GPU.js';
+import { Group, PerspectiveCamera, Vector3 } from '../src/engine/index.js';
+import { Boatman } from '../src/world/boat/Boatman.js';
+import { Partner } from '../src/multiplayer/Partner.js';
+
+installBrowser( { root: resolve( 'public' ) } );
+await GPU.init( { headless: true } );
+GPU.device.pushErrorScope( 'validation' );
+const scene = new Group(), camera = new PerspectiveCamera(), boatman = await new Boatman( scene ).load();
+const original = boatman.model.jointData.slice();
+const peer = new Partner( { scene, camera, arrival: { boatman } } );
+const { group, model } = peer;
+const joint = name => group.localToWorld( model.nodeWorld( 'Bip01 ' + name, new Vector3() ) );
+const pose = { x: 4, y: 3.62, z: 0, yaw: Math.PI / 2, pitch: 0, feetY: 2 };
+const dt = 1 / 60;
+assert.equal( group.visible, false );
+peer.update( dt, pose );
+assert.ok( group.visible && group.parent === scene );
+assert.ok( Math.abs( joint( 'LEye' ).y - pose.y ) < .01 );
+assert.ok( joint( 'LEye' ).x < pose.x, 'yaw pi/2 looks west' );
+assert.ok( Math.abs( joint( 'L Toe0' ).y - pose.feetY ) < .01 );
+assert.ok( Math.abs( joint( 'L Hand' ).z ) < .38, 'arms drop into a relaxed stance' );
+assert.equal( peer.lods.length, boatman.lods.length );
+for ( const [ i, { piece, near } ] of peer.lods.entries() ) {
+	assert.equal( piece.geometry, near );
+	assert.equal( near, boatman.lods[ i ].near );
+	assert.equal( piece.material.bindings.skinJoints.storage, model.jointBuffer );
+	assert.notEqual( piece.material.bindings.skinJoints.storage, boatman.model.jointBuffer );
+}
+const initial = model.jointData.slice( 0, model.joints * 16 );
+peer.update( dt, { ...pose, pitch: .6 } );
+assert.ok( joint( 'LEye' ).y > pose.y + .02, 'head tilts up with the camera' );
+assert.deepEqual( model.jointData.slice( model.joints * 16 ), initial, 'motion vectors keep the previous pose' );
+const lipGap = () => joint( 'MUpperLip' ).distanceTo( joint( 'MBottomLip' ) );
+const quiet = lipGap();
+for ( let i = 0; i < 12; i ++ ) peer.update( dt, pose, true );
+assert.ok( lipGap() > quiet + .002, 'remote speech opens the jaw' );
+for ( let i = 0; i < 30; i ++ ) peer.update( dt, pose, false );
+assert.ok( Math.abs( lipGap() - quiet ) < .0001 );
+const stride = [];
+for ( let i = 0; i < 120; i ++ ) {
+	pose.x -= 3 * dt;
+	peer.update( dt, pose );
+	const left = joint( 'L Foot' ), right = joint( 'R Foot' );
+	stride.push( left.x - right.x );
+	assert.ok( Math.abs( Math.min( left.y, right.y ) - pose.feetY - .1 ) < .03, 'one boot stays planted' );
+	assert.ok( model.jointData.every( Number.isFinite ) );
+}
+assert.ok( Math.min( ...stride ) < -.5 && Math.max( ...stride ) > .5, 'legs alternate with travel' );
+for ( let i = 0; i < 90; i ++ ) {
+	pose.z -= 6 * dt;
+	peer.update( dt, pose );
+	assert.ok( joint( 'L Foot' ).z > joint( 'R Foot' ).z, 'boots never cross on a side step' );
+}
+peer.update( dt, null );
+assert.equal( group.visible, false );
+peer.update( dt, { ...pose, mode: 'swim', y: .15 } );
+assert.ok( Math.abs( joint( 'LEye' ).y - .15 ) < .13, 'swimmer’s face stays at the surface' );
+camera.position.set( 30, 0, 0 );
+peer.update( dt, pose );
+assert.ok( peer.lods.every( lod => lod.piece.geometry === lod.far ) );
+camera.position.copy( pose );
+peer.update( dt, pose );
+assert.equal( group.visible, false, 'shared spawn point never clips into the head' );
+camera.position.x += 2;
+peer.update( dt, pose );
+assert.ok( group.visible && peer.lods.every( lod => lod.piece.geometry === lod.near ) );
+assert.deepEqual( model.jointData.slice( model.joints * 16 ), model.jointData.slice( 0, model.joints * 16 ) );
+peer.dispose();
+assert.equal( group.parent, null );
+assert.deepEqual( original, boatman.model.jointData, 'the arrival character has an independent pose' );
+boatman.model.hold();
+await GPU.queue.onSubmittedWorkDone();
+assert.equal( await GPU.device.popErrorScope(), null );
+console.log( 'PASS second keeper skin, gait, swimming, view direction, motion history, distance geometry and disconnect.' );
+process.exit( 0 );
