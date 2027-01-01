@@ -9,6 +9,7 @@ const ink = {
 	air: 'M3 12h18a4 4 0 1 0-4-4M8 17h17a3 3 0 0 0 3-3M3 22h13a3 3 0 1 1-3 3',
 	sound: 'M4 14v4M9 10v12M14 4v24M19 8v16M24 12v8M29 15v2',
 	avatar: 'M16 9a3 3 0 1 0 0-6 3 3 0 1 0 0 6ZM16 9v10M4 10l12 3 12-3M10 29l6-10 6 10',
+	tsunami: 'M2 22C9 21 8 5 21 5Q28 5 30 12C22 8 17 16 23 20Q26 22 30 21M2 26q4 3 9 0t9 0t10 0M5 18q3-8 8-12',
 };
 const label = ( el, value ) => { if ( el.textContent !== value ) el.textContent = value; };
 
@@ -35,7 +36,8 @@ export class TourPanel {
 			<section>
 				<div class="tour-route"><span></span><select data-tour="route" aria-label="Go to tour stop"></select></div>
 				<div class="tour-tabs" aria-hidden="true"></div>
-				<p class="tour-intro"></p>
+				<div class="tour-heading"><p class="tour-intro"></p><button data-tour="angle" hidden>Closer view</button></div>
+				<canvas class="tour-profile" hidden role="img" aria-label="West Landing cross-section with sea height, seabed and current direction"></canvas>
 				<div class="tour-modes"></div>
 				<p class="tour-hint" aria-live="polite"></p>
 				<div class="tour-reading"></div>
@@ -54,7 +56,7 @@ export class TourPanel {
 		root.setAttribute( 'aria-label', 'Developer tour' );
 		this.invite = create( 'aside', 'tour-invite', `
 			<strong>Join the developer tour?</strong>
-			<p>Your friend can guide you through five stops. Both of you can change the demos, including the test bell. Your microphone stays under your control.</p>
+			<p>Your friend can guide you through six stops. Both of you can change the demos, including the test bell and tsunami. Your microphone stays under your control.</p>
 			<label><input type="checkbox" checked> Take me to each stop</label>
 			<div><button data-tour="skip">Stay here</button><button data-tour="join">Join tour</button></div>
 			<small>Esc releases the mouse</small>` );
@@ -83,6 +85,7 @@ export class TourPanel {
 		};
 		c.travel.onchange = () => { tour.travel = c.travel.checked; c.travel.blur(); };
 		c.visit.onclick = () => { if ( tour.failed ) tour.enter( tour.stop, tour.mode ); else tour.visit(); };
+		c.angle.onclick = () => tour.visit( ! tour.closeView );
 		c.mark.onclick = () => tour.pin();
 		c.exit.onclick = () => tour.exit();
 		c.fold.onclick = () => this.fold( ! this.folded );
@@ -130,6 +133,10 @@ export class TourPanel {
 		const { tour: t, c, root } = this, s = stops[ t.stop ], index = route.indexOf( t.stop );
 		if ( root.hidden ) { this.fold( false ); t.session.panel.collapse( true ); }
 		root.hidden = false;
+		root.dataset.stop = t.stop;
+		const tsunami = t.stop === 'tsunami' && t.session.surge.available;
+		c.angle.hidden = root.querySelector( '.tour-profile' ).hidden = ! tsunami;
+		c.visit.hidden = t.stop === 'tsunami' && ! tsunami;
 		this.invite.hidden = true;
 		root.scrollTop = 0;
 		root.querySelector( 'details' ).open = false;
@@ -166,7 +173,8 @@ export class TourPanel {
 		const s = stops[ t.stop ];
 		root.querySelector( '.tour-route span' ).textContent = t.session.guest ? 'Guest' :
 			! t.session.connected ? 'Solo' : t.following ? 'Guiding two' : 'Invited';
-		root.querySelector( 'footer' ).textContent = t.session.guest ? 'Try any demo together · G folds notes' : 'Z marks your position · G folds notes';
+		root.querySelector( 'footer' ).textContent = t.stop === 'tsunami' && t.session.surge.available ? 'F leaves flight · G folds notes' :
+			t.session.guest ? 'Try any demo together · G folds notes' : 'Z marks your position · G folds notes';
 		textMark( c.mark, t.mark );
 		c.visit.textContent = t.failed ? 'Retry demo' : 'Return to stop';
 		for ( const [ mode, button ] of this.modeButtons ) {
@@ -175,6 +183,7 @@ export class TourPanel {
 		}
 		this.hint.textContent = s.modes[ t.mode ][ 1 ];
 		label( this.reading, t.failed ? 'Unable to open the demo.' : t.demo?.info() || 'Preparing demo…' );
+		t.demo?.display?.( this );
 		this.next = 0;
 	}
 
@@ -184,17 +193,19 @@ export class TourPanel {
 		if ( t.demo && now >= this.next ) {
 			this.next = now + 150;
 			label( this.reading, t.demo.info() );
+			t.demo.display?.( this );
 			if ( t.stop === 'cargo' ) {
 				label( this.modeButtons.get( 'near' ), t.mode === 'near' ? 'Approach' : 'Reset stand' );
 				label( this.modeButtons.get( 'load' ), t.demo.error ? 'Retry' : t.demo.can ? 'Show' : 'Load now' );
 				this.modeButtons.get( 'hide' ).disabled = ! t.demo.can;
 			}
 		}
-		const [ x, z ] = stops[ t.stop ].view;
+		const s = stops[ t.stop ];
+		const [ x, z, , , , , altitude ] = t.closeView ? s.closeView : s.view;
 		const target = this.target;
 		if ( t.mark ) target.fromArray( t.mark );
-		else if ( Math.hypot( x - camera.position.x, z - camera.position.z ) > 7 ) {
-			target.set( x, t.session.app.terrainData.heightAt( x, z ) + 1, z );
+		else if ( ( ! altitude || t.session.surge.available ) && Math.hypot( x - camera.position.x, z - camera.position.z ) > 7 ) {
+			target.set( x, altitude ?? t.session.app.terrainData.heightAt( x, z ) + 1, z );
 		} else { this.pin.hidden = true; return; }
 		const point = projectGuidance( target, camera, innerWidth, innerHeight, { right: this.root.offsetWidth + 70, left: 74 } );
 		this.pin.hidden = ! point || point.distance < 1.2;

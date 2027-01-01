@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { Tour } from '../src/multiplayer/tour/Tour.js';
 import { stops } from '../src/multiplayer/tour/Stops.js';
 import { Camera } from '../src/engine/scene/Camera.js';
+import { Watch } from '../src/multiplayer/Watch.js';
+import { peerTick } from '../src/multiplayer/tour/TsunamiDemo.js';
 
 class Panel {
 	prompts = 0;
@@ -129,6 +131,66 @@ try {
 	await deliver();
 	assert.equal( guest.session.created.length, created, 'a late loader cannot create stale scene resources' );
 	assert.equal( guest.demo, avatar );
+
+	// Skew the guest's wall clock and use the same round-trip estimate as the game.
+	let time = 100;
+	for ( const side of [ host, guest ] ) {
+		side.travel = false;
+		side.session.surge = { available: true };
+		side.session.watch = new Watch( new Map(), () => {}, () => time + ( side === guest ? 827 : 0 ) );
+	}
+	guest.session.watch.sync( guest.session.watch.now() - .2, time - .1 );
+	host.go( 'tsunami' );
+	await deliver();
+	assert.equal( guest.seaTime, null );
+	host.tryMode( 'play' );
+	time += 2;
+	await deliver();
+	assert.equal( guest.seaTime, 2, 'delivery delay is accounted for' );
+	guest.tryMode( 'slow' );
+	await deliver();
+	time += 144;
+	assert.equal( guest.seaTime, 38, 'quarter speed lasts beyond normal sandbox expiry' );
+	host.tryMode( 'pause' );
+	await deliver();
+	time += 280;
+	guest.tryMode( 'step' );
+	await deliver();
+	assert.equal( guest.tide.tick, 1141 );
+	host.pin();
+	host.sync();
+	await deliver();
+	assert.equal( guest.seaTime, 1141 / 30, 'a pin and a repeated snapshot cannot double-step' );
+	const frozen = guest.offer;
+	for ( const tide of [ null, { ...frozen.tide, at: Infinity }, { ...frozen.tide, rate: 1 },
+		{ ...frozen.tide, tick: -1 }, { ...frozen.tide, tick: .5 }, { ...frozen.tide, tick: 2101 } ] ) {
+		guest.receive( { ...frozen, tide, revision: frozen.revision + 1 } );
+	}
+	assert.equal( guest.offer, frozen, 'invalid playback anchors ignored' );
+	guest.session.target = { water: [ host.id, host.modeAt, 1141 ] };
+	assert.equal( peerTick( guest.session ), 1141 );
+	host.tryMode( 'crest' );
+	await deliver();
+	assert.equal( peerTick( guest.session ), null, 'stale readings do not imply agreement' );
+	assert.equal( guest.seaTime, 18 );
+	guest.exit();
+	await deliver();
+	host.tryMode( 'step' );
+	await deliver();
+	assert.equal( guest.seaTime, null, 'a nonparticipant can keep exploring' );
+	guest.join();
+	await deliver();
+	assert.equal( guest.tide.tick, 541, 'late join uses the authoritative field time' );
+	host.tryMode( 'play' );
+	time += 65;
+	await deliver();
+	assert.equal( guest.seaTime, 70 );
+	guest.tryMode( 'play' );
+	await deliver();
+	assert.equal( guest.seaTime, 0, 'replay after the final tick' );
+	host.go( 'avatar' );
+	await deliver();
+	assert.ok( ! host.tide && ! guest.tide );
 	host.exit();
 	await deliver();
 	assert.ok( avatar.disposed && ! guest.active && ! guest.offer );

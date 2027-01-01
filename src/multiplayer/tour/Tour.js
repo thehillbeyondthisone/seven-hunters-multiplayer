@@ -1,5 +1,6 @@
 import { stops, validMode, validOffer } from './Stops.js';
 import { TourPanel } from './TourPanel.js';
+import { playback, tickAt, HZ } from '../SurgeTime.js';
 
 // The guide owns the route. Consent and auto-travel are always local. A
 // snapshot describes a demo, never an instruction to teleport a stranger.
@@ -9,7 +10,7 @@ export class Tour {
 		this.active = this.following = false;
 		this.travel = true;
 		this.id = this.revision = this.generation = 0;
-		this.mark = this.demo = this.offer = null;
+		this.mark = this.demo = this.offer = this.tide = null;
 		this.panel = new Panel( this );
 	}
 
@@ -19,7 +20,8 @@ export class Tour {
 
 	sync() {
 		if ( ! this.session.guest && this.active ) {
-			this.send( { event: 'show', stop: this.stop, mode: this.mode, mark: this.mark, revision: this.revision, modeAt: this.modeAt } );
+			this.send( { event: 'show', stop: this.stop, mode: this.mode, mark: this.mark, revision: this.revision,
+				modeAt: this.modeAt, tide: this.tide } );
 		}
 	}
 
@@ -76,6 +78,7 @@ export class Tour {
 
 	accept( msg ) {
 		this.mark = msg.mark;
+		this.tide = msg.stop === 'tsunami' ? msg.tide : null;
 		if ( msg.stop !== this.stop ) this.enter( msg.stop, msg.mode );
 		else if ( msg.mode !== this.mode || msg.modeAt !== this.modeAt ) this.setMode( msg.mode );
 		this.modeAt = msg.modeAt;
@@ -85,7 +88,7 @@ export class Tour {
 
 	go( stop ) {
 		if ( ! this.active || this.session.guest || ! Object.hasOwn( stops, stop ) ) return;
-		this.mark = null;
+		this.mark = this.tide = null;
 		this.modeAt = ++this.revision;
 		this.enter( stop, stops[ stop ].start );
 		this.sync();
@@ -93,6 +96,8 @@ export class Tour {
 
 	async enter( stop, mode ) {
 		const generation = ++this.generation;
+		if ( this.stop !== stop ) this.returnFromFlight();
+		this.closeView = false;
 		this.demo?.dispose();
 		this.demo = null;
 		this.failed = false;
@@ -115,20 +120,59 @@ export class Tour {
 		this.panel.refresh();
 	}
 
-	visit() {
+	visit( close = false ) {
 		if ( ! this.active ) return;
-		const [ cx, startZ, tx, ty, tz, separation ] = stops[ this.stop ].view;
+		const s = stops[ this.stop ];
+		this.closeView = !! close && !! s.closeView;
+		const [ cx, startZ, tx, ty, tz, separation, altitude ] = this.closeView ? s.closeView : s.view;
 		const { back = 0, turn = 0 } = this.panel.framing?.() || {};
-		const z = startZ + back;
-		const x = cx + ( this.session.guest ? separation : -separation );
-		const y = this.session.app.terrainData.heightAt( x, z ) + .05;
+		const side = this.session.guest ? separation : -separation;
+		const angle = altitude ? Math.atan2( cx - tx, startZ - tz ) : 0;
+		const z = startZ + back - side * Math.sin( angle );
+		const x = cx + side * Math.cos( angle );
+		const { app } = this.session;
 		const yaw = Math.atan2( x - tx, z - tz ) - turn;
-		this.session.moveTo( x, y, z, yaw, Math.atan2( ty - y - 1.62, Math.hypot( tx - x, tz - z ) ) );
+		const range = Math.hypot( tx - x, tz - z );
+		if ( altitude ) {
+			if ( ! this.session.surge.available ) return;
+			const { player, fly, camera, freeCam } = app;
+			const from = freeCam ? fly : player;
+			this.beforeFlight ??= { freeCam, position: ( freeCam ? camera : player ).position.clone(), yaw: from.yaw, pitch: from.pitch };
+			app.setFreeCam( true );
+			fly.velocity.set( 0, 0, 0 );
+			fly.setPose( { x, y: altitude, z }, yaw, Math.atan2( ty - altitude, range ) );
+			app.cameraCut();
+			return;
+		}
+		const y = app.terrainData.heightAt( x, z ) + .05;
+		this.session.moveTo( x, y, z, yaw, Math.atan2( ty - y - 1.62, range ) );
+	}
+
+	returnFromFlight() {
+		if ( ! this.beforeFlight ) return;
+		const { position: p, yaw, pitch, freeCam } = this.beforeFlight;
+		this.beforeFlight = null;
+		const { app } = this.session;
+		if ( ! app.freeCam ) return; // The player already chose to land.
+		if ( ! freeCam ) return this.session.moveTo( p.x, p.y, p.z, yaw, pitch );
+		app.fly.velocity.set( 0, 0, 0 );
+		app.fly.setPose( p, yaw, pitch );
+		app.cameraCut();
+	}
+
+	get seaTime() {
+		return this.tide ? tickAt( this.tide, this.session.watch.hostTime ) / HZ : null;
 	}
 
 	tryMode( mode ) {
 		if ( ! this.active || ! validMode( this.stop, mode ) ) return;
 		if ( this.session.guest ) return this.send( { event: 'try', stop: this.stop, mode } );
+		if ( this.stop === 'tsunami' ) {
+			if ( ! this.session.surge.available ) return;
+			const next = playback( this.tide, mode, this.session.watch.hostTime );
+			if ( next === this.tide ) return;
+			this.tide = next;
+		}
 		this.modeAt = ++this.revision;
 		this.setMode( mode );
 		this.sync();
@@ -159,8 +203,9 @@ export class Tour {
 
 	close( keepOffer = false ) {
 		this.generation ++;
+		this.returnFromFlight();
 		this.demo?.dispose();
-		this.demo = this.mark = this.stop = this.mode = null;
+		this.demo = this.mark = this.stop = this.mode = this.tide = null;
 		this.active = this.following = false;
 		if ( ! keepOffer ) this.offer = null;
 		this.panel.hide();

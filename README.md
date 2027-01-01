@@ -36,8 +36,20 @@ Press **Esc** to release the mouse and choose **Guide tour** in the island panel
 | West tramway | Look toward the lamp. Switch between clear air, breath and fog, and compare how much of the light reaches you. |
 | West landing | With headphones, compare left and right, near and far, then pin the bell and walk around it. Compare mono and spatial voice if you both want to talk. |
 | Station yard | Watch the joints as the keeper walks or swims. Choose **Low detail** to compare the two versions of the coat mesh. |
+| West overlook | Watch a tsunami cross the island from above. Pause on a shared tick, advance the flow together and compare the water level at West Landing. |
 
 Open **Guide notes** for prompts. **G** folds the notes and **Z** places or clears a meeting point at the guide’s position. Untick **Travel with tour** to walk between stops yourself. **Return to stop** brings just you back. Leaving the tour keeps the multiplayer session and your microphone settings intact.
+
+### Try the tsunami together
+
+Use desktop water on both machines. Either player can control the wave. **Closer view** and **Wide view** move only your own camera. While you’re both at this stop, voices stay directional and carry between viewpoints without fading over distance. Leaving the stop restores normal proximity audio and your previous viewpoint if you are still flying.
+
+1. Choose **Play 1×**. Watch the low point move toward the landing ahead of the first crest. The chart cuts across the coast from offshore to inland. Gold follows the bed, mint shows the water surface, and arrows show the current. Heights are relative to still water. A dry cell has no water reading.
+2. Choose **Main crest** to pause at the second pulse, 18 seconds in. The game reconstructs the preceding flow, so allow a moment to reach tick 540. Select **Slow ¼×** to watch water climb the rocks. The 160 m input is the offshore pulse amplitude. The landing height depends on the ground and water already in motion.
+3. Choose **Pause** and compare **You** with **Friend**. The second number is the latest tick received from the other browser and can lag while playing. Let both settle, then have your friend press **+1 tick**. One tick advances the flood by 1/30 of a simulated second. Voice, flight and ordinary surface ripples continue in real time.
+4. Choose **Reset** to clear the tour wave. Anyone outside the tour stays on the regular sandbox timeline.
+
+The host sends a starting tick, clock time and speed over the reliable WebRTC channel. The guest estimates the clock difference using ping round trips. Each browser advances its own 160 × 160 shallow-water grid in fixed ticks, exchanging water and momentum between adjacent cells. A browser that falls behind replays up to six ticks per frame. Recent checkpoints let it correct a late pause. The paired tick readings travel with movement updates and never drive the simulation.
 
 ## Connections and privacy
 
@@ -52,7 +64,7 @@ If the connection times out, check that the host is still waiting, try a new inv
 Use Node 22.12+ and run `npm ci`, then `npm run dev`. Run `npm run build` for a static build. The GitHub Pages workflow deploys this repository’s own `main`.
 
 - `npm run test:multiplayer` checks the shared state, timing, microphone lifecycle, water simulation and character rig. The character test uses headless WebGPU.
-- `npm run test:tour` checks invitations, synchronized demos, audio routing, timber materials and the animated skeleton. The last two checks use headless WebGPU.
-- `npm run test:multiplayer:browser -- --tour` adds a visit to all five stops to the browser test below.
+- `npm run test:tour` checks invitations, synchronized demos, audio routing, tsunami playback and cross-section, timber materials and the animated skeleton. The last two checks use headless WebGPU.
+- `npm run test:multiplayer:browser -- --tour` adds a visit to all six stops to the browser test below.
 - Serve the game and set `MULTIPLAYER_URL` to its URL. With Chrome and Playwright available, `npm run test:multiplayer:browser` runs two isolated browser contexts with simulated microphones. Add `-- --local` to exercise the same-browser path without MQTT. The default test URL is `http://127.0.0.1:5220/`.
 - [Original game notes](STORY.md) · [Credits](CREDITS.md) · [License](LICENSE)

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ExtremeSea } from '../src/weather/ExtremeSea.js';
 import { Surge, SURGE_DURATION } from '../src/multiplayer/Surge.js';
+import { HZ, SECOND } from '../src/multiplayer/SurgeTime.js';
 import { FlannanTerrainData } from '../src/world/flannan/FlannanTerrain.js';
 import { loadFlannanData } from '../src/world/flannan/FlannanData.js';
 
@@ -48,6 +49,72 @@ assert.equal( b.sea.tsunamiHeight, 10 );
 b.sea.launch( 'tsunami', { height: 17 } );
 b.surge.update( .1, null );
 assert.equal( b.sea.age, .1, 'idle controller allows local sea events' );
+
+// Compare a late tour pause with a keeper who ran straight to the requested
+// tick. The second pulse replaces the solver buffers' contents at tick 540.
+{
+	const reference = keeper( 40 ), visitor = keeper( 40 ), { surge, sea } = visitor;
+	const expected = new Map();
+	let buffers;
+	for ( let tick = 0; tick <= SECOND + 4; tick ++ ) {
+		reference.surge.update( 1 / HZ, tick / HZ );
+		surge.update( 1 / HZ, tick / HZ, true );
+		if ( tick === 505 ) assert.equal( surge.tick, tick, 'an integral tick survives a seconds round trip' );
+		if ( tick === 30 ) buffers = surge.history.map( snapshot => snapshot.h );
+		if ( tick >= SECOND - 1 && tick <= SECOND + 1 ) {
+			const { field, time } = reference.sea.solver;
+			expected.set( tick, { field: field.slice(), time, height: reference.sea.tsunamiHeight } );
+		}
+	}
+	assert.equal( surge.history.length, 2 );
+	assert.ok( surge.history.every( ( snapshot, i ) => snapshot.h === buffers[ i ] ), 'checkpoint storage is reused' );
+	const f = sea.solver, advance = f.update.bind( f );
+	let steps = 0, uploads = 0, displayed;
+	f.update = dt => { steps ++; advance( dt ); };
+	sea.data.write = field => { uploads ++; displayed = field.slice(); };
+	const effects = () => [ visitor.audio.length, visitor.particles.length ];
+	const beforePause = effects();
+	function freeze( tick ) {
+		for ( let frame = 0; frame < 3; frame ++ ) {
+			steps = 0;
+			surge.update( .1, tick / HZ, true, true );
+			assert.ok( steps <= 6, 'rollback obeys the per-frame solver budget' );
+			assert.ok( sea.solver === f, 'a nearby correction keeps the existing solver' );
+			if ( surge.tick === tick ) break;
+		}
+		const state = expected.get( tick );
+		assert.equal( surge.tick, tick );
+		assert.equal( sea.age, tick / HZ );
+		assert.equal( f.time, state.time );
+		assert.equal( sea.tsunamiHeight, state.height );
+		assert.deepEqual( f.field, state.field, 'velocity and depth match uninterrupted playback' );
+		assert.deepEqual( displayed, state.field, 'the restored field also reaches the renderer' );
+	}
+	freeze( SECOND );
+	assert.deepEqual( [ steps, uploads ], [ 0, 1 ], 'an exact checkpoint pause only needs one field upload' );
+	freeze( SECOND );
+	assert.equal( uploads, 1, 'holding still schedules no more work' );
+	freeze( SECOND - 1 );
+	freeze( SECOND );
+	assert.equal( steps, 1, 'one step injects the main pulse exactly once' );
+	freeze( SECOND + 1 );
+	assert.deepEqual( effects(), beforePause, 'frozen playback emits no new audio or spray' );
+
+	surge.update( .01, null, true );
+	assert.ok( ! sea.active && ! surge.history.length );
+	assert.equal( sea.tsunamiHeight, 10 );
+	surge.update( .01, 4 / HZ );
+	const sandbox = sea.solver;
+	surge.update( .01, 3 / HZ );
+	assert.equal( surge.tick, 4, 'the sandbox still ignores small clock jitter' );
+	surge.update( .01, 3 / HZ, true, true );
+	assert.ok( sea.solver !== sandbox && surge.tick === 3, 'tour takes over even at a similar timestamp' );
+	const tour = sea.solver;
+	surge.update( .01, 3 / HZ );
+	assert.ok( sea.solver !== tour && ! surge.history.length, 'returning to the sandbox clears tour state' );
+	surge.update( .01, null, true );
+	assert.equal( sea.active, false, 'an idle tour also overrides a running sandbox wave' );
+}
 
 const { sea, surge, audio, particles } = keeper();
 const offshore = d => sea.sample( west.stage.x + d * west.dir[ 0 ], west.stage.z + d * west.dir[ 1 ] ).height;

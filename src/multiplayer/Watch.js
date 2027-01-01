@@ -14,7 +14,8 @@ export class Watch {
 		this.offset = 0;
 	}
 
-	get elapsed() { return this.wave === null ? null : this.now() + this.offset - this.wave; }
+	get hostTime() { return this.now() + this.offset; }
+	get elapsed() { return this.wave === null ? null : this.hostTime - this.wave; }
 
 	change( key, value ) {
 		if ( key === 'wave' && typeof value === 'boolean' ) {

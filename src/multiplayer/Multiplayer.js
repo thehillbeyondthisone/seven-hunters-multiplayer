@@ -154,7 +154,10 @@ export class Multiplayer {
 	advanceSea( dt ) {
 		const elapsed = this.watch.elapsed;
 		if ( ! this.guest && elapsed >= this.surge.duration ) this.action( 'wave', false );
-		this.surge.update( dt, elapsed );
+		// Only participants switch to the tour clock. A regular sandbox surge
+		// can run its course for a keeper who declined the tour.
+		const touring = this.tour.stop === 'tsunami';
+		this.surge.update( dt, touring ? this.tour.seaTime : elapsed, touring, this.tour.tide?.rate === 0 );
 	}
 
 	update( dt ) {
@@ -165,8 +168,13 @@ export class Multiplayer {
 		const now = watch.now();
 		if ( this.connected && now >= this.nextMove ) {
 			const { x, y, z } = app.camera.position, { yaw, pitch } = app.freeCam ? app.fly : app.player;
-			link.send( { x, y, z, yaw, pitch, feetY: app.freeCam ? y - 1.62 : app.player.position.y,
-				mode: app.freeCam ? 'fly' : app.player.mode, seq: ++this.seq, mic: this.voice.micOn }, true );
+			const pose = { x, y, z, yaw, pitch, feetY: app.freeCam ? y - 1.62 : app.player.position.y,
+				mode: app.freeCam ? 'fly' : app.player.mode, seq: ++this.seq, mic: this.voice.micOn };
+			// A display reading only. The other keeper never drives physics with it.
+			if ( this.tour.tide && this.surge.active && this.surge.tour ) {
+				pose.water = [ this.tour.id, this.tour.modeAt, this.surge.tick ];
+			}
+			link.send( pose, true );
 			this.nextMove = now + .045;
 		}
 		if ( this.connected && now >= this.nextSync ) {
@@ -175,7 +183,8 @@ export class Multiplayer {
 			this.nextSync = now + 3;
 		}
 		this.remote = follow( this.remote, this.target, dt );
-		this.voice.update( dt, this.remote );
+		const acrossViews = this.tour.stop === 'tsunami' && ( this.guest || this.tour.following );
+		this.voice.update( dt, this.remote, acrossViews );
 		this.partner.update( dt, this.remote, this.voice.speaking );
 		if ( this.started ) this.panel.update();
 	}

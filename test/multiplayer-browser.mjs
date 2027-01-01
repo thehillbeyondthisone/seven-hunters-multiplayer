@@ -196,12 +196,49 @@ async function verifyTour( host, guest, both ) {
 	await host.keyboard.press( 'g' );
 	await host.locator( '.dev-tour section' ).waitFor();
 
+	await select( 'tsunami' );
+	await waitBoth( () => window.__app.freeCam && window.__app.camera.position.y === 205 && ! window.__app.multiplayer.surge.active );
+	await shot( 'overlook' );
+	const atTick = tick => waitBoth( tick => {
+		const { tour, surge } = window.__app.multiplayer;
+		return surge.active && surge.tick === tick && tour.tide?.rate === 0 &&
+			document.querySelector( '.tour-reading' ).textContent.includes( 'Friend ' + tick );
+	}, tick );
+	await tryMode( 'tsunami', 'crest' );
+	await atTick( 540 );
+	await shot( 'tsunami' );
+	await tryMode( 'tsunami', 'step', guest );
+	await atTick( 541 );
+	await host.locator( '[data-tour=angle]' ).click();
+	await host.waitForFunction( () => window.__app.camera.position.y === 185 );
+	assert.equal( await guest.evaluate( () => window.__app.camera.position.y ), 205, 'only the local view moved' );
+	await waitBoth( () => window.__app.multiplayer.voice.graph.pan.rolloffFactor === 0 );
+	await tryMode( 'tsunami', 'slow' );
+	await waitBoth( () => window.__app.multiplayer.tour.tide.rate === .25 && window.__app.multiplayer.surge.tick >= 549 );
+	await tryMode( 'tsunami', 'play', guest );
+	await waitBoth( () => window.__app.multiplayer.tour.tide.rate === 1 && window.__app.multiplayer.surge.tick >= 630 );
+	await tryMode( 'tsunami', 'pause' );
+	const frozen = await host.evaluate( () => window.__app.multiplayer.tour.tide.tick );
+	await atTick( frozen );
+	await shot( 'pause' );
+	const samples = await both( page => page.evaluate( () => {
+		const { multiplayer: s, extremeSea } = window.__app;
+		return [ s.surge.tick, ...[ -550, -450, -350, -250, -150 ].map( x => extremeSea.sample( x, 100 ).height ) ];
+	} ) );
+	assert.equal( samples[ 0 ][ 0 ], frozen );
+	assert.deepEqual( samples[ 0 ], samples[ 1 ], 'same water samples after a guest request and a host pause' );
+	await tryMode( 'tsunami', 'reset' );
+	await waitBoth( () => ! window.__app.multiplayer.surge.active && ! window.__app.extremeSea.solver );
+	await tryMode( 'tsunami', 'play' );
+	await waitBoth( () => window.__app.multiplayer.surge.active );
+
 	step( 'Tour · leave independently and keep both microphone tracks live' );
 	await guest.locator( '[data-tour=exit]' ).click();
-	await guest.waitForFunction( () => ! window.__app.multiplayer.tour?.active, null, { timeout: 30000 } );
-	assert.ok( await host.evaluate( () => window.__app.multiplayer.tour.active ) );
+	await guest.waitForFunction( () => ! window.__app.multiplayer.tour?.active && ! window.__app.multiplayer.surge.active && ! window.__app.freeCam );
+	assert.ok( await host.evaluate( () => window.__app.multiplayer.tour.active && window.__app.multiplayer.surge.active ) );
 	await host.locator( '[data-tour=exit]' ).click();
-	await waitBoth( () => ! window.__app.multiplayer.tour?.active && window.__app.multiplayer.connected );
+	await waitBoth( () => ! window.__app.multiplayer.tour?.active && window.__app.multiplayer.connected &&
+		! window.__app.multiplayer.surge.active && ! window.__app.freeCam && window.__app.multiplayer.voice.graph.pan.rolloffFactor > 0 );
 	await both( verifyVoice );
 	assert.deepEqual( await micIds(), microphones, 'tour did not restart either microphone' );
 }

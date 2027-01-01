@@ -143,8 +143,10 @@ export class CrewPanel {
 				b.disabled = !! s.guest && ! s.connected;
 			} );
 		}
-		c.wave.disabled = ! s.surge.available || ( !! s.guest && ! s.connected );
-		text( c.wave.lastElementChild, ! s.surge.available ? 'Tsunamis need desktop' : s.watch.wave === null ? 'Launch tsunami' : 'Stop tsunami' );
+		const touring = s.tour?.stop === 'tsunami';
+		c.wave.disabled = touring || ! s.surge.available || ( !! s.guest && ! s.connected );
+		text( c.wave.lastElementChild, ! s.surge.available ? 'Tsunamis need desktop' : touring ? 'Use tour controls' :
+			s.watch.wave === null ? 'Launch tsunami' : 'Stop tsunami' );
 		c.wave.setAttribute( 'aria-pressed', String( s.watch.wave !== null ) );
 	}
 
@@ -163,7 +165,10 @@ export class CrewPanel {
 		}
 		this.front.hidden = ! surge.active;
 		if ( surge.active ) {
-			text( this.front.firstElementChild, surge.status + ' · ' + Math.ceil( ( 1 - surge.progress ) * surge.duration ) + ' s left' );
+			const rate = this.session.tour.tide?.rate;
+			const timing = surge.tour ? ( rate === 0 ? 'Paused' : rate === .25 ? '¼×' : '1×' ) :
+				Math.ceil( ( 1 - surge.progress ) * surge.duration ) + ' s left';
+			text( this.front.firstElementChild, surge.status + ' · ' + timing );
 			this.front.lastElementChild.value = surge.progress;
 		}
 	}

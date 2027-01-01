@@ -1,4 +1,6 @@
-// Only these named stops, modes and bounded world coordinates go over WebRTC.
+import { validPlayback } from '../SurgeTime.js';
+
+// Only named stops, modes, clock settings and bounded coordinates cross WebRTC.
 // Each browser opens its own local copy of the models, text and sound graph.
 export const stops = {
 	cargo: {
@@ -73,6 +75,22 @@ export const stops = {
 		},
 		note: 'Ask whether the network sends all those bones. The browsers exchange position, gaze, movement mode and mic state. Each machine interpolates poses, animates the keeper and uses received speech energy to move the jaw.',
 	},
+	tsunami: {
+		title: 'A shared tsunami', place: 'West overlook', start: 'reset',
+		view: [ -665, 525, -345, 23, 103, 1.5, 205 ],
+		closeView: [ -240, 300, -394, 64, 112, 1.5, 185 ],
+		load: () => import( './TsunamiDemo.js' ).then( m => m.TsunamiDemo ),
+		intro: 'West Landing in profile',
+		modes: {
+			play: [ 'Play 1×', 'Watch the low point move toward shore. Each cell stores depth and momentum. Each tick transfers water between neighbours.' ],
+			slow: [ 'Slow ¼×', 'The same 30 ticks now take four seconds. Follow the crest over the rising seabed. You can still fly and talk at normal speed.' ],
+			pause: [ 'Pause', 'Compare your tick with the last one your friend reported. The guide sends a time, speed and tick. Each browser computes the water locally.' ],
+			step: [ '+1 tick', 'One click advances both simulations by 1/30 of a second. Each browser recalculates the flow locally. Compare your tick numbers again.' ],
+			crest: [ 'Main crest', 'At tick 540 we add a 160 m pulse offshore. The first flood is still moving. Choose Slow to watch the two flows meet.' ],
+			reset: [ 'Reset', 'Choose Play or jump to Main crest. The sea is a grid of 160 × 160 cells, each 9.6 m wide. Gold traces the seabed.' ],
+		},
+		note: 'Pause and ask your friend to advance one tick. Pings help the guest estimate the guide’s clock. Each browser runs the same shallow-water equations on the same terrain. If one falls behind, it replays up to six ticks per frame. The tick readings let you check the result. Local ripples and spray can still differ. The three offshore pulses are fictional.',
+	},
 };
 
 export const route = Object.keys( stops );
@@ -81,5 +99,6 @@ export const validMode = ( stop, mode ) => typeof stop === 'string' && Object.ha
 
 export function validOffer( msg ) {
 	return Number.isSafeInteger( msg.id ) && msg.id > 0 && validMode( msg.stop, msg.mode ) &&
+		( msg.stop !== 'tsunami' || validPlayback( msg.tide, msg.mode ) ) &&
 		( msg.mark === null || ( Array.isArray( msg.mark ) && msg.mark.length === 3 && msg.mark.every( x => Number.isFinite( x ) && Math.abs( x ) < 1e5 ) ) );
 }

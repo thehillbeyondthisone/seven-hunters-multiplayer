@@ -131,12 +131,16 @@ export class Voice {
 
 	}
 
-	update( dt, pose ) {
+	update( dt, pose, acrossViews = false ) {
 
 		const audio = this.app.audio;
 		if ( ! this.remote || ! audio?.enabled ) return;
 		if ( ! this.graph ) this._connect( audio );
 		const { meter, samples, pan, gain } = this.graph;
+		// The two aerial views are almost half a kilometre apart. Keep the
+		// voice directional, but remove distance loss during the shared study.
+		const rolloff = acrossViews ? 0 : .46;
+		if ( pan.rolloffFactor !== rolloff ) pan.rolloffFactor = rolloff;
 		const live = pose && this.remoteActive;
 		audio._ramp( gain.gain, live ? 1 : 0, .035 );
 		if ( ! live ) {

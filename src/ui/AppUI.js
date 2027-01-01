@@ -378,7 +378,8 @@ export class AppUI {
 		if ( app.freeCam ) {
 
 			ui.setMode( 'Free camera' );
-			ui.setPrompt( 'F', 'Walk' );
+			if ( app.multiplayer?.tour?.stop === 'tsunami' ) ui.setPrompt( null );
+			else ui.setPrompt( 'F', 'Walk' );
 			ui.setBoatGauges( { visible: false } );
 			ui.setDepth( { visible: false } );
 			return;

@@ -1,9 +1,10 @@
 import { SPRAY } from '../fx/Spray.js';
+import { SURGE_DURATION, HZ, SECOND } from './SurgeTime.js';
+export { SURGE_DURATION };
 
-// Both keepers advance the same island solver in whole ticks. Only the start
-// time crosses the wire. The host and guest may render at different rates.
-export const SURGE_DURATION = 70;
-const HZ = 30, SECOND = 18 * HZ, THIRD = 37 * HZ;
+// Both keepers advance the same island solver in whole ticks, independently
+// of render rate. The host sends timing information, never the field itself.
+const THIRD = 37 * HZ, CHECKPOINT = 15;
 const label = t => t < 7 ? 'West · drawdown' : t < 18 ? 'First crest · 34 m'
 	: t < 37 ? 'Main crest · 160 m' : t < 51 ? 'Final crest · 96 m' : 'Backwash';
 
@@ -47,19 +48,64 @@ export class Surge {
 		this.status = this.available ? 'Ready' : 'Unavailable';
 		this.active = false;
 		this.progress = 0;
+		this.tour = false;
+		this.history = [];
 	}
 
-	update( dt, elapsed ) {
+	// Two reusable copies cover a late pause without replaying the whole event.
+	// The solver resets its flux scratch buffers on every step. Only water depth,
+	// momentum, time and the most recent pulse height need to be restored.
+	save( sea ) {
+		const f = this.solver, index = ( this.tick / CHECKPOINT ) % 2;
+		const s = this.history[ index ] ??= {
+			h: new Float64Array( f.h.length ), mx: new Float64Array( f.mx.length ), mz: new Float64Array( f.mz.length ),
+		};
+		s.tick = this.tick;
+		s.time = f.time;
+		s.height = sea.tsunamiHeight;
+		s.h.set( f.h );
+		s.mx.set( f.mx );
+		s.mz.set( f.mz );
+	}
+
+	restore( sea, target ) {
+		const interval = Math.floor( target / CHECKPOINT );
+		const s = this.history[ interval % 2 ];
+		if ( ! s || s.tick !== interval * CHECKPOINT ) return false;
+		const f = this.solver;
+		this.tick = s.tick;
+		f.time = s.time;
+		sea.tsunamiHeight = s.height;
+		f.h.set( s.h );
+		f.mx.set( s.mx );
+		f.mz.set( s.mz );
+		// At an exact checkpoint there will be no solver update to repack the field.
+		if ( target === s.tick ) f.pack();
+		return true;
+	}
+
+	update( dt, elapsed, tour = false, paused = false ) {
 		const sea = this.app.extremeSea;
 		if ( ! sea ) return;
+		if ( tour !== this.tour ) {
+			this.dispose();
+			this.tour = tour;
+		}
 		if ( ! Number.isFinite( elapsed ) || elapsed < 0 || elapsed >= this.duration ) {
 			this.dispose();
 			this.progress = elapsed >= this.duration ? 1 : 0;
 			sea.update( dt ); // Ordinary local extreme-sea controls remain available when idle.
 			return;
 		}
-		const target = Math.floor( elapsed * HZ );
-		const restart = ! this.active || sea.solver !== this.solver || target < this.tick - HZ / 2;
+		const target = Math.floor( elapsed * HZ + 1e-7 );
+		let restart = ! this.active || sea.solver !== this.solver;
+		let restored = false;
+		if ( ! restart && target < this.tick ) {
+			// The sandbox tolerates a little clock jitter. A frozen exhibit must
+			// converge to the exact selected tick on both machines.
+			if ( tour ) restored = this.restore( sea, target );
+			restart = tour ? ! restored : target < this.tick - HZ / 2;
+		}
 		if ( restart ) {
 			if ( ! this.active ) this.oldHeight = sea.tsunamiHeight;
 			this.landing = this.app.terrainData.landing( 'west' );
@@ -68,6 +114,8 @@ export class Surge {
 			this.tick = 0;
 			this.nextSound = 0;
 			this.active = true;
+			this.history.length = 0;
+			if ( tour ) this.save( sea );
 		}
 		const f = this.solver, start = this.tick;
 		// A late join or a backgrounded tab can be many seconds behind. Cap the
@@ -80,14 +128,15 @@ export class Surge {
 			this.tick ++;
 			if ( this.tick === SECOND ) reinforce( sea, this.landing, 160, 205, .12 );
 			if ( this.tick === THIRD ) reinforce( sea, this.landing, 96, 138, -.21 );
+			if ( tour && this.tick % CHECKPOINT === 0 ) this.save( sea );
 		}
 		sea.age = this.tick / HZ;
-		const syncing = target - this.tick > 3;
+		const syncing = target - this.tick > ( paused ? 0 : 3 );
 		this.status = syncing ? 'Syncing waves' : label( sea.age );
 		this.progress = elapsed / this.duration;
-		if ( this.tick === start && ! restart ) return;
-		if ( this.tick > start ) sea.data.write( f.field );
-		if ( ! syncing ) this.breakers( f, sea.age );
+		if ( this.tick === start && ! restart && ! restored ) return;
+		if ( this.tick > start || restored ) sea.data.write( f.field );
+		if ( ! syncing && ! paused && ! restored ) this.breakers( f, sea.age );
 	}
 
 	// Locate the strongest nearby moving front in the *current* flood. Weight
@@ -131,6 +180,7 @@ export class Surge {
 		const sea = this.app.extremeSea;
 		if ( sea.solver === this.solver ) sea.reset();
 		sea.tsunamiHeight = this.oldHeight;
+		this.history.length = 0;
 		this.solver = null;
 		this.active = false;
 		this.status = 'Ready';
