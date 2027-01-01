@@ -29,6 +29,10 @@ jobs:
           node test/multiplayer.mjs
           node test/voice.mjs
           node test/surge.mjs
+      - name: Check tour invitations, shared controls and spatial audio
+        run: |
+          node test/tour.mjs
+          node test/tour-sound.mjs
       - name: Check the playable night
         run: |
           node test/game-logic.mjs

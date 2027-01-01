@@ -1,4 +1,5 @@
 import './crew.css';
+import './tour/tour.css';
 import { weatherOptions, lightOptions } from './Watch.js';
 
 const wave = '<svg viewBox="0 0 32 20" width="25" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1 9q4 3 8 0c6-5 7-10 15-6-6-1-8 10 7 6M1 15q4 3 8 0t8 0 7 0 7 0"/></svg>';
@@ -40,6 +41,7 @@ export class CrewPanel {
 					<button data-crew="copy" hidden>Copy</button>
 					<button data-crew="leave" hidden>Leave</button>
 				</div>
+				<button data-crew="tour">Guide tour</button>
 				<div class="crew-label">Shared weather</div>
 				<div class="crew-row" data-group="weather"></div>
 				<div class="crew-row" data-group="light"></div>
@@ -56,6 +58,7 @@ export class CrewPanel {
 		this.controls = Object.fromEntries( [ ...root.querySelectorAll( '[data-crew]' ) ].map( node => [ node.dataset.crew, node ] ) );
 		const c = this.controls;
 		c.invite.onclick = () => session.invite();
+		c.tour.onclick = () => session.tour.open();
 		c.link.onclick = () => c.link.select();
 		c.copy.onclick = () => this.copy();
 		c.leave.onclick = () => session.link?.close();
@@ -124,6 +127,8 @@ export class CrewPanel {
 	refresh() {
 		const s = this.session, c = this.controls, sharing = s.link?.host && ! s.connected;
 		c.invite.hidden = !! s.link;
+		text( c.tour, s.tour?.active ? 'Show tour' : s.guest ? ( s.tour?.offer ? 'Join tour' : 'Request tour' ) : 'Guide tour' );
+		c.tour.disabled = !! s.guest && ! s.connected;
 		c.link.hidden = c.copy.hidden = ! sharing;
 		if ( ! sharing ) c.link.value = '';
 		c.leave.hidden = ! s.link;

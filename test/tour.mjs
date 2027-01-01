@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { Tour } from '../src/multiplayer/tour/Tour.js';
+import { stops } from '../src/multiplayer/tour/Stops.js';
+import { Camera } from '../src/engine/scene/Camera.js';
+
+class Panel {
+	prompts = 0;
+	prompt() { this.prompts ++; }
+	refresh() {}
+	render() {}
+	fold() {}
+	hide() {}
+	update() {}
+}
+
+class Demo {
+	modes = [];
+	constructor( session ) { session.created.push( this ); }
+	set( mode ) { this.modes.push( mode ); }
+	dispose() { assert.ok( ! this.disposed ); this.disposed = true; }
+}
+
+// Queue packets in order. An immediate reply inside send() would arrive
+// before join() has accepted its local offer, unlike a real data channel.
+const packets = [];
+function create( guest ) {
+	const camera = new Camera();
+	const session = {
+		guest, connected: true, created: [], moves: [], unlocks: 0, notices: [],
+		app: { camera, terrainData: { heightAt: () => 80 }, ui: { ui: { toast: text => session.notices.push( text ) } } },
+		moveTo( x, y, z ) { camera.position.set( x, y + 1.62, z ); session.moves.push( [ x, y, z ] ); },
+		voice: { unlock() { session.unlocks ++; } },
+		link: { send( msg ) { packets.push( { guest, msg: structuredClone( msg ) } ); } },
+	};
+	session.tour = new Tour( session, Panel );
+	return session.tour;
+}
+const host = create( false ), guest = create( true );
+async function deliver() {
+	let count = 0;
+	while ( packets.length ) {
+		assert.ok( ++count < 20, 'tour messages must settle' );
+		const packet = packets.shift();
+		( packet.guest ? host : guest ).receive( packet.msg );
+	}
+	await new Promise( resolve => setImmediate( resolve ) );
+}
+
+const loaders = Object.entries( stops ).map( ( [ name, stop ] ) => [ name, stop.load ] );
+try {
+	for ( const stop of Object.values( stops ) ) stop.load = async () => Demo;
+	guest.open();
+	await deliver();
+	assert.equal( host.session.notices.length, 1, 'asking for a guide leaves the host in control' );
+	assert.equal( host.active, false );
+	host.open();
+	host.sync();
+	await deliver();
+	assert.equal( guest.panel.prompts, 1 );
+	assert.deepEqual( [ guest.active, guest.demo, guest.session.moves.length, guest.session.unlocks ], [ false, null, 0, 0 ] );
+	assert.equal( host.session.moves.length, 1 );
+	host.receive( { id: host.id, event: 'try', stop: 'cargo', mode: 'load' } );
+	assert.equal( host.mode, 'near', 'unjoined guest cannot operate exhibits' );
+
+	guest.travel = false;
+	guest.join();
+	await deliver();
+	assert.ok( guest.active && host.following );
+	assert.deepEqual( guest.demo.modes, [ 'near' ] );
+	assert.equal( guest.session.unlocks, 1 );
+	const cargo = guest.demo;
+	guest.go( 'air' );
+	assert.equal( guest.stop, 'cargo', 'only the host chooses a stop' );
+	host.go( 'wood' );
+	await deliver();
+	assert.ok( cargo.disposed );
+	guest.tryMode( 'normals' );
+	assert.equal( guest.mode, 'uv', 'guest waits for the host’s decision' );
+	await deliver();
+	assert.deepEqual( [ host.mode, guest.mode ], [ 'normals', 'normals' ] );
+	assert.equal( guest.session.moves.length, 0, 'travel off applies to joining and changing stops' );
+
+	const offer = guest.offer;
+	for ( const bad of [ { id: -1 }, { mode: 'constructor' }, { stop: 'cargo' }, { mode: 1 } ] )
+		host.receive( { event: 'try', id: host.id, stop: 'wood', mode: 'lit', ...bad } );
+	for ( const bad of [ { id: 0 }, { modeAt: 0 }, { modeAt: 99 }, { revision: 1 }, { mark: [ 1, NaN, 0 ] },
+		{ mark: [ 1, 2 ] }, { mark: [ 1, 2, 1e6 ] }, { stop: '__proto__' }, { mode: 'load' } ] )
+		guest.receive( { ...offer, revision: offer.revision + 1, mode: 'lit', ...bad } );
+	assert.equal( guest.offer, offer, 'invalid or stale snapshots cannot replace an accepted offer' );
+	assert.equal( host.revision, offer.revision, 'invalid mode requests have no effect' );
+
+	host.pin();
+	host.sync();
+	await deliver();
+	assert.ok( Array.isArray( host.mark ) );
+	assert.deepEqual( guest.mark, host.mark );
+	host.pin();
+	await deliver();
+	assert.equal( guest.mark, null );
+	assert.deepEqual( guest.demo.modes, [ 'uv', 'normals' ], 'pinning and snapshots do not restart the demo' );
+
+	guest.exit();
+	await deliver();
+	assert.ok( host.active && ! host.following );
+	host.go( 'sound' );
+	host.tryMode( 'left' );
+	host.sync();
+	await deliver();
+	assert.equal( guest.panel.prompts, 1, 'periodic snapshots do not nag a guest who left' );
+	assert.ok( ! guest.active && ! guest.demo );
+	guest.open();
+	assert.equal( guest.panel.prompts, 2, 'the guest can reopen the invitation' );
+	guest.join();
+	await deliver();
+	assert.deepEqual( guest.demo.modes, [ 'left' ], 'rejoin picks up the latest mode' );
+	assert.equal( guest.session.moves.length, 0 );
+	guest.visit();
+	assert.equal( guest.session.moves.length, 1, 'a manual visit still works with travel off' );
+
+	const delayed = Promise.withResolvers();
+	stops.air.load = () => delayed.promise;
+	host.go( 'air' );
+	await deliver();
+	assert.equal( guest.demo, null );
+	host.go( 'avatar' );
+	await deliver();
+	const avatar = guest.demo, created = guest.session.created.length;
+	delayed.resolve( Demo );
+	await deliver();
+	assert.equal( guest.session.created.length, created, 'a late loader cannot create stale scene resources' );
+	assert.equal( guest.demo, avatar );
+	host.exit();
+	await deliver();
+	assert.ok( avatar.disposed && ! guest.active && ! guest.offer );
+
+	host.open();
+	await deliver();
+	assert.ok( ! guest.active, 'a new tour needs fresh consent' );
+	guest.join();
+	await deliver();
+	for ( const side of [ host, guest ] ) {
+		const demo = side.demo;
+		side.session.connected = false;
+		side.disconnected();
+		side.receive( offer );
+		assert.ok( demo.disposed && ! side.demo && ! side.active && ! side.following && ! side.offer );
+	}
+} finally {
+	for ( const [ name, load ] of loaders ) stops[ name ].load = load;
+}
+console.log( 'PASS developer tour consent, routing, validation, pins, rejoining, stale loads and disconnect.' );

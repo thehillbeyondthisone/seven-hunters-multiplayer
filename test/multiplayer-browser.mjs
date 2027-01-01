@@ -1,4 +1,4 @@
-// Serve the sandbox, then run node test/multiplayer-browser.mjs [--local] [--shots].
+// Serve the sandbox, then run node test/multiplayer-browser.mjs [--local] [--tour] [--crest] [--shots].
 // The default uses isolated storage so the two pages must use online signalling.
 // Set MULTIPLAYER_URL to test a deployed build, PLAYWRIGHT_MODULE for a custom install.
 import assert from 'node:assert/strict';
@@ -13,6 +13,7 @@ const { chromium } = require( process.env.PLAYWRIGHT_MODULE || require.resolve( 
 const hostURL = new URL( process.env.MULTIPLAYER_URL || 'http://127.0.0.1:5220/' );
 if ( ! hostURL.searchParams.has( 'scale' ) ) hostURL.searchParams.set( 'scale', '.45' );
 const local = process.argv.includes( '--local' ), shots = process.argv.includes( '--shots' );
+const tour = process.argv.includes( '--tour' ), canRequests = new Map();
 const mode = local ? 'local' : 'online';
 const output = join( 'artifacts', 'multiplayer-browser', mode );
 const browser = await chromium.launch( {
@@ -34,6 +35,13 @@ async function start( context, name, url ) {
 	step( `Boot ${ name }` );
 	const page = await context.newPage();
 	pages.set( name, page );
+	if ( tour ) {
+		canRequests.set( page, 0 );
+		page.on( 'request', request => {
+			if ( new URL( request.url() ).pathname.endsWith( '/oil-can-atlas.glb' ) )
+				canRequests.set( page, canRequests.get( page ) + 1 );
+		} );
+	}
 	page.on( 'pageerror', error => errors.push( `${ name } ${ error.message }` ) );
 	page.on( 'crash', () => errors.push( `${ name } renderer crashed` ) );
 	page.on( 'console', msg => {
@@ -89,6 +97,115 @@ async function capture( suffix ) {
 	} ) ) );
 }
 
+async function verifyTour( host, guest, both ) {
+	const waitBoth = ( predicate, arg ) => both( page => page.waitForFunction( predicate, arg, { timeout: 30000 } ) );
+	const expectStop = ( stop, mode ) => waitBoth( ( { stop, mode } ) => {
+		const t = window.__app.multiplayer.tour;
+		return t.active && t.stop === stop && !! t.demo && ( ! mode || t.mode === mode );
+	}, { stop, mode } );
+	const select = async stop => {
+		step( 'Tour · ' + stop );
+		await host.locator( 'select[data-tour=route]' ).selectOption( stop );
+		await expectStop( stop );
+	};
+	const tryMode = async ( stop, mode, page = host ) => {
+		await page.locator( `.dev-tour [data-mode="${ mode }"]` ).click();
+		await expectStop( stop, mode );
+	};
+	const shot = async name => {
+		if ( ! shots ) return;
+		await host.waitForTimeout( 1000 ); // Allow shader warmup and temporal effects to settle.
+		await capture( 'tour-' + name );
+	};
+	const micIds = () => both( page => page.evaluate( () => window.__app.multiplayer.voice.track.id ) );
+	const microphones = await micIds();
+
+	step( 'Tour · wait for the guest to opt in before moving them' );
+	const location = () => guest.evaluate( () => [ window.__app.player.position.x, window.__app.player.position.z ] );
+	const [ x, z ] = await location();
+	await host.locator( '[data-crew=tour]' ).click();
+	const join = guest.locator( '[data-tour=join]' );
+	await join.waitFor();
+	assert.equal( await guest.evaluate( () => !! window.__app.multiplayer.tour?.active ), false );
+	const [ gx, gz ] = await location();
+	assert.ok( Math.hypot( gx - x, gz - z ) < 1, 'the invitation did not teleport the guest' );
+	await join.click();
+	await expectStop( 'cargo', 'near' );
+	await both( page => page.locator( '.dev-tour' ).waitFor() );
+
+	step( 'Tour · fetch once on demand and reuse the same oil can' );
+	assert.deepEqual( [ ...canRequests.values() ], [ 0, 0 ] );
+	await tryMode( 'cargo', 'load' );
+	await waitBoth( () => window.__app.multiplayer.tour.demo.can?.visible );
+	await shot( 'cargo' );
+	const cans = new Map( await both( async page => [ page, await page.evaluateHandle( () => window.__app.multiplayer.tour.demo.can ) ] ) );
+	await tryMode( 'cargo', 'hide' );
+	await waitBoth( () => window.__app.multiplayer.tour.demo.can?.visible === false );
+	await tryMode( 'cargo', 'load' );
+	await waitBoth( () => window.__app.multiplayer.tour.demo.can?.visible );
+	for ( const [ page, can ] of cans ) {
+		assert.ok( await can.evaluate( mesh => mesh === window.__app.multiplayer.tour.demo.can ) );
+		await can.dispose();
+		assert.equal( canRequests.get( page ), 1, 'only one GLB request per player' );
+	}
+
+	await select( 'wood' );
+	await shot( 'uv' );
+	await tryMode( 'wood', 'normals', guest );
+	await waitBoth( () => window.__app.multiplayer.tour.demo.mode === 'normals' );
+	await shot( 'wood' );
+	await guest.locator( '[data-tour=travel]' ).uncheck();
+	const [ rackX, rackZ ] = await location();
+	await select( 'air' );
+	const [ stayedX, stayedZ ] = await location();
+	assert.ok( Math.hypot( stayedX - rackX, stayedZ - rackZ ) < 1, 'guest can walk independently' );
+	await guest.locator( '[data-tour=visit]' ).click();
+	await guest.waitForFunction( () => window.__app.player.position.x < -70 );
+	await guest.locator( '[data-tour=travel]' ).check();
+	await shot( 'clear' );
+	await tryMode( 'air', 'both' );
+	await waitBoth( () => window.__app.multiplayer.tour.demo.vis < .15 );
+	await shot( 'air' );
+
+	await select( 'sound' );
+	await tryMode( 'sound', 'left' );
+	await waitBoth( () => window.__app.multiplayer.tour.demo.playing?.pan?.panningModel === 'HRTF' );
+	await shot( 'sound' );
+	await tryMode( 'sound', 'voice-center' );
+	await waitBoth( () => !! window.__app.multiplayer.tour.demo.centered );
+	await tryMode( 'sound', 'off' );
+	await waitBoth( () => {
+		const { playing, centered } = window.__app.multiplayer.tour.demo;
+		return ! playing && ! centered;
+	} );
+
+	await select( 'avatar' );
+	await tryMode( 'avatar', 'walk' );
+	await waitBoth( () => window.__app.multiplayer.tour.demo.actor.group.visible );
+	await shot( 'walk' );
+	await tryMode( 'avatar', 'bones' );
+	await waitBoth( () => window.__app.multiplayer.tour.demo.showRig );
+	await shot( 'bones' );
+	await tryMode( 'avatar', 'far' );
+	await shot( 'far' );
+	await host.locator( '.dev-tour summary' ).click();
+	await host.keyboard.press( 'g' );
+	await host.locator( '.dev-tour.folded' ).waitFor();
+	await host.keyboard.press( 'z' );
+	await waitBoth( () => !! window.__app.multiplayer.tour.mark );
+	await host.keyboard.press( 'g' );
+	await host.locator( '.dev-tour section' ).waitFor();
+
+	step( 'Tour · leave independently and keep both microphone tracks live' );
+	await guest.locator( '[data-tour=exit]' ).click();
+	await guest.waitForFunction( () => ! window.__app.multiplayer.tour?.active, null, { timeout: 30000 } );
+	assert.ok( await host.evaluate( () => window.__app.multiplayer.tour.active ) );
+	await host.locator( '[data-tour=exit]' ).click();
+	await waitBoth( () => ! window.__app.multiplayer.tour?.active && window.__app.multiplayer.connected );
+	await both( verifyVoice );
+	assert.deepEqual( await micIds(), microphones, 'tour did not restart either microphone' );
+}
+
 try {
 	const context = await browser.newContext( contextOptions );
 	// Force the BroadcastChannel path when requested. Keep Vite's socket intact.
@@ -122,6 +239,7 @@ try {
 	}
 	await both( verifyVoice );
 	const hostMic = await host.evaluateHandle( () => window.__app.multiplayer.voice.track );
+	if ( tour ) await verifyTour( host, guest, both );
 
 	step( 'Follow both keepers from the yard to the west landing' );
 	for ( const [ from, to ] of [ [ host, guest ], [ guest, host ] ] ) {

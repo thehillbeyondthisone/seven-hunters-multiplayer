@@ -8,6 +8,7 @@
     "test:mobile": "node test/mobile-input.mjs",
     "test:multiplayer": "node test/multiplayer.mjs && node test/voice.mjs && node test/surge.mjs && node test/partner.mjs",
     "test:multiplayer:browser": "node test/multiplayer-browser.mjs",
+    "test:tour": "node test/tour.mjs && node test/tour-sound.mjs && node test/tour-material.mjs && node test/tour-avatar.mjs",
     "test:pipelines": "node test/pipeline-sharing.mjs",
     "test:loading": "node test/scene-warmup.mjs && node test/packed-models.mjs && node test/pipeline-sharing.mjs",
     "test:resolution": "node test/adaptive-resolution.mjs",

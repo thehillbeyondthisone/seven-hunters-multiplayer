@@ -7,6 +7,7 @@ import { invitation, newKey } from './Signal.js';
 import { Link } from './Link.js';
 import { Watch, validPose, follow } from './Watch.js';
 import { CrewPanel } from './CrewPanel.js';
+import { Tour } from './tour/Tour.js';
 
 export class Multiplayer {
 	constructor( app ) {
@@ -28,6 +29,7 @@ export class Multiplayer {
 		this.remote = this.target = null;
 		this.place( 'west', !! this.key );
 		this.panel = new CrewPanel( this );
+		this.tour = new Tour( this );
 		if ( app.audio ) {
 			const existing = app.audio.onKeeperStep;
 			app.audio.onKeeperStep = surface => {
@@ -72,10 +74,13 @@ export class Multiplayer {
 		this.key = null;
 		this.nextSync = 0;
 		if ( ! this.guest ) this.link.send( this.watch.snapshot() );
+		this.tour.sync();
+		this.tour.panel.refresh();
 		this.panel.refresh();
 	}
 
 	left( reason ) {
+		this.tour.disconnected();
 		this.watch.local();
 		this.remote = this.target = this.link = this.key = null;
 		this.status( reason );
@@ -84,18 +89,22 @@ export class Multiplayer {
 	}
 
 	place( name, guest = !! this.guest ) {
+		const [ x, z, yaw, pitch ] = {
+			west: guest ? [ -307.5, 89.6, 1.85, -.13 ] : [ -304, 87, 1.85, -.13 ],
+			yard: [ guest ? -8 : -10, 15, -.58, .3 ],
+			room: [ guest ? -7 : -5, 2, .2, -.12 ],
+		}[ name ];
+		this.moveTo( x, name === 'room' ? TOWER.floor : this.app.terrainData.heightAt( x, z ) + .05, z, yaw, pitch );
+	}
+
+	moveTo( x, y, z, yaw, pitch ) {
 		const a = this.app, p = a.player;
 		a.setFreeCam( false );
 		p.mode = 'walk';
 		p.busy = p.grounded = false;
 		p.velocity.set( 0, 0, 0 );
 		p.waterMean = p._camY = null;
-		const [ x, z, yaw, pitch ] = {
-			west: guest ? [ -307.5, 89.6, 1.85, -.13 ] : [ -304, 87, 1.85, -.13 ],
-			yard: [ guest ? -8 : -10, 15, -.58, .3 ],
-			room: [ guest ? -7 : -5, 2, .2, -.12 ],
-		}[ name ];
-		p.position.set( x, name === 'room' ? TOWER.floor : a.terrainData.heightAt( x, z ) + .05, z );
+		p.position.set( x, y, z );
 		p.yaw = yaw;
 		p.pitch = pitch;
 		p.update( 0 );
@@ -129,6 +138,7 @@ export class Multiplayer {
 			if ( validPose( msg ) && ( ! this.target || msg.seq > this.target.seq ) ) this.target = msg;
 			return;
 		}
+		if ( msg.type === 'tour' ) return this.tour.receive( msg );
 		const w = this.watch;
 		if ( msg.type === 'step' && this.remote && [ 'sand', 'wetsand', 'rock', 'grass', 'wood', 'water' ].includes( msg.surface ) ) {
 			const { x, feetY, z } = this.remote;
@@ -161,6 +171,7 @@ export class Multiplayer {
 		}
 		if ( this.connected && now >= this.nextSync ) {
 			link.send( this.guest ? { type: 'ping', sent: now } : watch.snapshot() );
+			this.tour.sync();
 			this.nextSync = now + 3;
 		}
 		this.remote = follow( this.remote, this.target, dt );

@@ -25,6 +25,20 @@ Either keeper can change the light and weather, work the doors and gates, or sta
 
 For a good view, select **West landing** and **Launch tsunami**. Watch the water pull back, then take flight before the main crest. Three pulses approach from slightly different directions over 70 seconds. The middle one can flood the station. The heights are fictional offshore inputs for this experiment. Local rendering, individual swells and spray can vary between machines. Mobile uses a lighter water renderer without the tsunami simulation.
 
+## Guide a developer tour
+
+Press **Esc** to release the mouse and choose **Guide tour** in the island panel. You can rehearse solo. When a friend is connected, they can choose **Join tour** or stay where they are and join later. The guide picks the stop with **Next**, **Back** or the location menu. Either keeper can change the demonstration for both players.
+
+| Stop | Try this together |
+| --- | --- |
+| Oil store | Walk within 2.6 m of the stand. Read the model size and loading time, then hide and show the oil can to see how much work gets reused. |
+| Timber rack | Compare the finished boards with the UV grid, generated grain and normals. Watch a moving light catch detail on a flat surface. |
+| West tramway | Look toward the lamp. Switch between clear air, breath and fog, and compare how much of the light reaches you. |
+| West landing | With headphones, compare left and right, near and far, then pin the bell and walk around it. Compare mono and spatial voice if you both want to talk. |
+| Station yard | Watch the joints as the keeper walks or swims. Choose **Low detail** to compare the two versions of the coat mesh. |
+
+Open **Guide notes** for prompts. **G** folds the notes and **Z** places or clears a meeting point at the guide’s position. Untick **Travel with tour** to walk between stops yourself. **Return to stop** brings just you back. Leaving the tour keeps the multiplayer session and your microphone settings intact.
+
 ## Connections and privacy
 
 The game is public. Anyone with the unexpired invite can claim the second place, so share it only with your friend. The random key lives in the URL fragment. The browsers use it to encrypt the WebRTC offer and answer with Web Crypto. Two public MQTT services ([EMQX](https://www.emqx.com/en/mqtt/public-mqtt5-broker) and [HiveMQ](https://www.hivemq.com/mqtt/public-mqtt-broker/)) carry these short-lived introductions. Tabs on the same origin can also introduce themselves over BroadcastChannel.
@@ -38,5 +52,7 @@ If the connection times out, check that the host is still waiting, try a new inv
 Use Node 22.12+ and run `npm ci`, then `npm run dev`. Run `npm run build` for a static build. The GitHub Pages workflow deploys this repository’s own `main`.
 
 - `npm run test:multiplayer` checks the shared state, timing, microphone lifecycle, water simulation and character rig. The character test uses headless WebGPU.
+- `npm run test:tour` checks invitations, synchronized demos, audio routing, timber materials and the animated skeleton. The last two checks use headless WebGPU.
+- `npm run test:multiplayer:browser -- --tour` adds a visit to all five stops to the browser test below.
 - Serve the game and set `MULTIPLAYER_URL` to its URL. With Chrome and Playwright available, `npm run test:multiplayer:browser` runs two isolated browser contexts with simulated microphones. Add `-- --local` to exercise the same-browser path without MQTT. The default test URL is `http://127.0.0.1:5220/`.
 - [Original game notes](STORY.md) · [Credits](CREDITS.md) · [License](LICENSE)

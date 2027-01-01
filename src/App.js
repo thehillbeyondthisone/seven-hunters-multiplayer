@@ -1092,6 +1092,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		}
 		if ( this.seaWeather ) this.seaWeather.update( dt );
 		this.seaDread?.update( dt );
+		this.multiplayer?.tour?.update( dt );
 		this.devMenu?.update( dt );
 		if ( this.flannan ) Beams.uniforms.pixel.value = MathUtils.degToRad( this.camera.fov ) / Math.max( 1, this.sceneRenderer.height );
 		this.updateSun();
