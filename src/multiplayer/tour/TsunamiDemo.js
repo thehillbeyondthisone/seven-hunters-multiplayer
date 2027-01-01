@@ -1,6 +1,5 @@
 import { HZ, END } from '../SurgeTime.js';
-import { stops } from './Stops.js';
-import { SurgeProfile } from './SurgeProfile.js';
+import { sampleProfile, SurgeProfile } from './SurgeProfile.js';
 
 // Movement packets carry the last completed tick, independently of the
 // reliable playback controls. Never display one from a previous command.
@@ -13,8 +12,9 @@ export function peerTick( session ) {
 }
 
 export class TsunamiDemo {
-	constructor( session ) {
+	constructor( session, spec ) {
 		this.session = session;
+		this.spec = spec;
 	}
 
 	// The host applies every command once, even if this module is still
@@ -22,6 +22,22 @@ export class TsunamiDemo {
 	set( mode ) { this.mode = mode; }
 
 	get finished() { return this.session.tour.seaTime >= this.session.surge.duration; }
+
+	// Pick a wet cell on the plotted section once. Keep that XZ as time
+	// advances, so stepping never silently switches to the next fastest cell.
+	cellView() {
+		const { app } = this.session;
+		const { stage, dir } = app.terrainData.landing( 'west' );
+		const sea = app.extremeSea;
+		const size = sea.size / sea.res;
+		const snap = n => ( Math.floor( n / size ) + .5 ) * size;
+		const points = sampleProfile( app ).points.filter( p => p.water !== null && p.d < -30 );
+		const focus = points.reduce( ( a, b ) => Math.abs( b.flow ) > Math.abs( a.flow ) ? b : a, { d: -120, flow: 0, water: 0 } );
+		const x = snap( stage.x - focus.d * dir[ 0 ] ), z = snap( stage.z - focus.d * dir[ 1 ] );
+		sea.probeCell( x, z );
+		this.probing = true;
+		return [ x, z + 1.33, x, focus.water, z, 1.4, focus.water + 64 ];
+	}
 
 	lesson() {
 		const { surge, tour } = this.session;
@@ -37,7 +53,7 @@ export class TsunamiDemo {
 			if ( seconds >= 18 ) return 'Compare the 160 m offshore pulse with the height at West Landing. The shape of the coast and the earlier flood change how far this wave climbs.';
 			if ( seconds >= 7 ) return 'Watch the gold marker at West Landing. A dry cell becomes wet when its neighbours send water over the rock. The reading shows height above still water.';
 		}
-		return stops.tsunami.modes[ this.mode ][ 1 ];
+		return this.spec.modes[ this.mode ][ 1 ];
 	}
 
 	info() {
@@ -69,11 +85,43 @@ export class TsunamiDemo {
 		if ( panel.hint.textContent !== hint ) panel.hint.textContent = hint;
 		const label = tour.closeView ? 'Wide view' : 'Closer view';
 		if ( panel.c.angle.textContent !== label ) panel.c.angle.textContent = label;
+		if ( tour.grid && surge.available ) {
+			const legend = panel.root.querySelector( '.tour-grid-key span' );
+			let reading = '9.6 m cells · Gold is faster';
+			if ( tour.cellView && surge.active ) {
+				const [ x, , , , z ] = tour.cellView, f = surge.solver;
+				const { u, v } = f.sample( x, z );
+				reading = 'Cell ' + Math.floor( ( x - f.min ) / f.dx ) + ', ' + Math.floor( ( z - f.min ) / f.dx ) +
+					' · ' + Math.hypot( u, v ).toFixed( 1 ) + ' m/s';
+			}
+			if ( legend.textContent !== reading ) legend.textContent = reading;
+		}
 		if ( ! surge.available || panel.folded ) return;
 		this.profile ??= new SurgeProfile( this.session, panel.root.querySelector( '.tour-profile' ) );
 		this.profile.draw();
 	}
 
-	update() {}
-	dispose() {}
+	update() {
+		const { tour, app, surge } = this.session;
+		if ( ! tour.cellView ) {
+			if ( this.probing ) app.extremeSea?.probeCell();
+			this.probing = false;
+			return;
+		}
+		const [ x, z, , , centerZ ] = tour.cellView;
+		const eye = app.camera.position;
+		// Keep the lens above the same patch through the crest. Any manual
+		// flight or look input releases the camera immediately.
+		if ( ! app.freeCam || Math.hypot( eye.x - x, eye.z - z ) > 2 || Math.abs( app.fly.pitch + 1.55 ) > .01 ||
+			Math.abs( app.fly.yaw ) > .01 || app.fly.velocity.lengthSq() > .001 ) {
+			tour.cellView = null;
+			app.extremeSea.probeCell();
+			return;
+		}
+		eye.y = 64 + ( surge.active ? surge.solver.sample( x, centerZ ).height : 0 );
+	}
+	dispose() {
+		this.session.app.extremeSea?.probeCell();
+		this.session.app.extremeSea?.setGrid( false );
+	}
 }

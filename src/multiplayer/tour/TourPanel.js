@@ -1,6 +1,7 @@
 import { Vector3 } from '../../engine/index.js';
 import { projectGuidance } from '../../story/Guidance.js';
 import { route, stops } from './Stops.js';
+import { Trail } from './Trail.js';
 
 const numeral = n => String( n ).padStart( 2, '0' );
 const ink = {
@@ -36,8 +37,14 @@ export class TourPanel {
 			<section>
 				<div class="tour-route"><span></span><select data-tour="route" aria-label="Go to tour stop"></select></div>
 				<div class="tour-tabs" aria-hidden="true"></div>
-				<div class="tour-heading"><p class="tour-intro"></p><button data-tour="angle" hidden>Closer view</button></div>
+				<div class="tour-heading"><p class="tour-intro"></p>
+					<button data-tour="grid" hidden aria-pressed="false" title="Show the solver cells and their currents for both keepers">Flow grid</button>
+					<button data-tour="angle" hidden>Closer view</button>
+				</div>
 				<canvas class="tour-profile" hidden role="img" aria-label="West Landing cross-section with sea height, seabed and current direction"></canvas>
+				<div class="tour-grid-key" hidden><span>9.6 m cells · Gold is faster</span>
+					<button data-tour="cells" title="Look straight down at individual currents">Cell view</button>
+				</div>
 				<div class="tour-modes"></div>
 				<p class="tour-hint" aria-live="polite"></p>
 				<div class="tour-reading"></div>
@@ -79,6 +86,7 @@ export class TourPanel {
 		c.route.onchange = () => { tour.go( c.route.value ); c.route.blur(); };
 		c.back.onclick = () => tour.go( route[ route.indexOf( tour.stop ) - 1 ] );
 		c.next.onclick = () => {
+			if ( tour.walking ) return tour.discover( 'trail' );
 			const next = route[ route.indexOf( tour.stop ) + 1 ];
 			if ( next ) tour.go( next );
 			else tour.exit();
@@ -86,6 +94,8 @@ export class TourPanel {
 		c.travel.onchange = () => { tour.travel = c.travel.checked; c.travel.blur(); };
 		c.visit.onclick = () => { if ( tour.failed ) tour.enter( tour.stop, tour.mode ); else tour.visit(); };
 		c.angle.onclick = () => tour.visit( ! tour.closeView );
+		c.grid.onclick = () => tour.setGrid( ! tour.grid );
+		c.cells.onclick = () => tour.visit( 'cells' );
 		c.mark.onclick = () => tour.pin();
 		c.exit.onclick = () => tour.exit();
 		c.fold.onclick = () => this.fold( ! this.folded );
@@ -95,12 +105,20 @@ export class TourPanel {
 		} );
 		window.addEventListener( 'keydown', e => {
 			if ( ! tour.active || e.repeat || e.ctrlKey || e.altKey || e.metaKey || [ 'INPUT', 'SELECT', 'TEXTAREA' ].includes( e.target.tagName ) ) return;
-			if ( e.code === 'KeyG' ) this.fold( ! this.folded );
+			if ( e.code === 'KeyG' && tour.stop !== 'trail' ) this.fold( ! this.folded );
+			if ( e.code === 'KeyT' ) this.trail?.open();
 			if ( e.code === 'KeyZ' && ! tour.session.guest ) tour.pin();
 		} );
 	}
 
 	prompt() {
+		const walking = this.tour.offer.walking;
+		this.invite.querySelector( 'strong' ).textContent = walking ? 'Walk the island trail together?' : 'Join the developer tour?';
+		this.invite.querySelector( 'label' ).hidden = !! walking;
+		this.invite.querySelector( 'p' ).textContent = walking ?
+			'Look for the brass beacons. Either keeper can open a shared demo nearby. You choose where to walk and when to use your microphone.' :
+			'Your friend can guide you through six stops. Both of you can change the demos, including the test bell and tsunami. Your microphone stays under your control.';
+		this.invite.querySelector( '[data-tour=join]' ).textContent = walking ? 'Join trail' : 'Join tour';
 		this.invite.querySelector( 'input' ).checked = this.tour.travel;
 		this.invite.hidden = false;
 		this.tour.session.panel.refresh();
@@ -131,11 +149,22 @@ export class TourPanel {
 
 	render() {
 		const { tour: t, c, root } = this, s = stops[ t.stop ], index = route.indexOf( t.stop );
+		this.invite.hidden = this.pin.hidden = true;
+		if ( t.walking ) {
+			this.trail ??= new Trail( t, ink );
+			this.trail.refresh();
+			if ( t.stop === 'trail' ) {
+				root.hidden = true;
+				t.session.panel.collapse( true );
+				return this.refresh();
+			}
+			this.fold( false );
+		}
 		if ( root.hidden ) { this.fold( false ); t.session.panel.collapse( true ); }
 		root.hidden = false;
 		root.dataset.stop = t.stop;
 		const tsunami = t.stop === 'tsunami' && t.session.surge.available;
-		c.angle.hidden = root.querySelector( '.tour-profile' ).hidden = ! tsunami;
+		c.grid.hidden = c.angle.hidden = root.querySelector( '.tour-profile' ).hidden = ! tsunami;
 		c.visit.hidden = t.stop === 'tsunami' && ! tsunami;
 		this.invite.hidden = true;
 		root.scrollTop = 0;
@@ -143,16 +172,18 @@ export class TourPanel {
 		root.querySelector( 'path' ).setAttribute( 'd', ink[ t.stop ] );
 		root.querySelector( 'small' ).textContent = 'Field notes  /  ' + numeral( index + 1 ) + ' of ' + numeral( route.length );
 		root.querySelector( 'strong' ).textContent = s.title;
-		root.querySelector( '.tour-intro' ).textContent = s.intro;
+		root.querySelector( '.tour-intro' ).textContent = tsunami ? 'West Landing' : s.intro;
 		root.querySelector( 'details p' ).textContent = s.note;
 		root.querySelector( 'summary' ).textContent = t.session.guest ? 'How it works' : 'Guide notes';
-		root.querySelectorAll( '.tour-tabs i' ).forEach( ( el, i ) => el.classList.toggle( 'here', i <= index ) );
+		root.querySelectorAll( '.tour-tabs i' ).forEach( ( el, i ) => el.classList.toggle( 'here', t.walking ? t.visited.has( route[ i ] ) : i <= index ) );
 		c.route.value = t.stop;
-		c.route.disabled = !! t.session.guest;
+		c.route.disabled = t.walking || !! t.session.guest;
 		c.travel.checked = t.travel;
-		c.back.hidden = c.mark.hidden = !! t.session.guest;
+		c.travel.parentElement.hidden = t.walking;
+		c.mark.hidden = !! t.session.guest;
+		c.back.hidden = t.walking || !! t.session.guest;
 		c.back.disabled = ! index;
-		c.next.textContent = t.session.guest ? 'Leave tour' : index === route.length - 1 ? 'Finish' : 'Next →';
+		c.next.textContent = t.walking ? 'Back to trail' : t.session.guest ? 'Leave tour' : index === route.length - 1 ? 'Finish' : 'Next →';
 		this.modes.replaceChildren();
 		this.modeButtons.clear();
 		for ( const [ mode, [ title ] ] of Object.entries( s.modes ) ) {
@@ -169,26 +200,29 @@ export class TourPanel {
 	refresh() {
 		const { tour: t, root, c } = this;
 		t.session.panel.refresh();
-		if ( ! t.active ) return;
+		if ( ! t.active || t.stop === 'trail' ) return;
 		const s = stops[ t.stop ];
-		root.querySelector( '.tour-route span' ).textContent = t.session.guest ? 'Guest' :
+		root.querySelector( '.tour-route span' ).textContent = t.walking ? t.visited.size + ' of 6 found' : t.session.guest ? 'Guest' :
 			! t.session.connected ? 'Solo' : t.following ? 'Guiding two' : 'Invited';
 		root.querySelector( 'footer' ).textContent = t.stop === 'tsunami' && t.session.surge.available ? 'F leaves flight · G folds notes' :
 			t.session.guest ? 'Try any demo together · G folds notes' : 'Z marks your position · G folds notes';
 		textMark( c.mark, t.mark );
-		c.visit.textContent = t.failed ? 'Retry demo' : 'Return to stop';
+		c.visit.textContent = t.failed ? 'Retry demo' : t.walking ? t.stop === 'tsunami' ? 'Fly above' : 'View demo' : 'Return to stop';
+		c.grid.setAttribute( 'aria-pressed', String( t.grid ) );
+		root.querySelector( '.tour-grid-key' ).hidden = c.grid.hidden || ! t.grid;
 		for ( const [ mode, button ] of this.modeButtons ) {
 			button.setAttribute( 'aria-pressed', String( mode === t.mode ) );
 			button.disabled = ! t.demo;
 		}
 		this.hint.textContent = s.modes[ t.mode ][ 1 ];
-		label( this.reading, t.failed ? 'Unable to open the demo.' : t.demo?.info() || 'Preparing demo…' );
+		label( this.reading, t.failed ? s.title + ' failed to start. Choose Retry demo.' : t.demo?.info() || 'Preparing demo…' );
 		t.demo?.display?.( this );
 		this.next = 0;
 	}
 
-	update() {
+	update( dt ) {
 		const t = this.tour, camera = t.session.app.camera;
+		this.trail?.update( dt );
 		const now = performance.now();
 		if ( t.demo && now >= this.next ) {
 			this.next = now + 150;
@@ -201,7 +235,8 @@ export class TourPanel {
 			}
 		}
 		const s = stops[ t.stop ];
-		const [ x, z, , , , , altitude ] = t.closeView ? s.closeView : s.view;
+		if ( t.walking && ! t.mark ) { this.pin.hidden = true; return; }
+		const [ x, z, , , , , altitude ] = t.walking ? [] : t.cellView || ( t.closeView ? s.closeView : s.view );
 		const target = this.target;
 		if ( t.mark ) target.fromArray( t.mark );
 		else if ( ( ! altitude || t.session.surge.available ) && Math.hypot( x - camera.position.x, z - camera.position.z ) > 7 ) {
@@ -216,7 +251,9 @@ export class TourPanel {
 	}
 
 	hide() {
-		if ( ! this.root.hidden ) this.tour.session.panel.collapse( false );
+		if ( ! this.root.hidden || this.trail ) this.tour.session.panel.collapse( false );
+		this.trail?.dispose();
+		this.trail = null;
 		this.root.hidden = this.invite.hidden = this.pin.hidden = true;
 		this.tour.session.panel.refresh();
 	}

@@ -40,14 +40,21 @@ Press **Esc** to release the mouse and choose **Guide tour** in the island panel
 
 Open **Guide notes** for prompts. **G** folds the notes and **Z** places or clears a meeting point at the guide’s position. Untick **Travel with tour** to walk between stops yourself. **Return to stop** brings just you back. Leaving the tour keeps the multiplayer session and your microphone settings intact.
 
+### Discover the island on foot
+
+Choose **Walk trail** in the island panel. Your friend can choose **Join trail**. Start at West Landing and follow the tramway uphill, through the south gate and into the station yard. The compass points toward an undiscovered beacon. Look for brass tripods with a sea-green light. They turn amber after a visit.
+
+Either keeper can press **T** beside a beacon or click **Explore demo** to open it for both players. You stay where you are. Choose **View demo** or **Fly above** for an individual camera view. **Back to trail** closes the shared demonstration and keeps your discoveries. You can revisit any beacon. The × on the compass leaves the trail.
+
 ### Try the tsunami together
 
 Use desktop water on both machines. Either player can control the wave. **Closer view** and **Wide view** move only your own camera. While you’re both at this stop, voices stay directional and carry between viewpoints without fading over distance. Leaving the stop restores normal proximity audio and your previous viewpoint if you are still flying.
 
 1. Choose **Play 1×**. Watch the low point move toward the landing ahead of the first crest. The chart cuts across the coast from offshore to inland. Gold follows the bed, mint shows the water surface, and arrows show the current. Heights are relative to still water. A dry cell has no water reading.
 2. Choose **Main crest** to pause at the second pulse, 18 seconds in. The game reconstructs the preceding flow, so allow a moment to reach tick 540. Select **Slow ¼×** to watch water climb the rocks. The 160 m input is the offshore pulse amplitude. The landing height depends on the ground and water already in motion.
-3. Choose **Pause** and compare **You** with **Friend**. The second number is the latest tick received from the other browser and can lag while playing. Let both settle, then have your friend press **+1 tick**. One tick advances the flood by 1/30 of a simulated second. Voice, flight and ordinary surface ripples continue in real time.
-4. Choose **Reset** to clear the tour wave. Anyone outside the tour stays on the regular sandbox timeline.
+3. Toggle **Flow grid** for both keepers. Every cell spans 9.6 m. Arrows show the current, with faster flow picked out in gold. The wide shot thins out distant lines and arrows. Choose **Cell view** for a close overhead look at a patch of fast water. The readout tracks one cell’s coordinates and speed while you step. Move or look around to release your camera.
+4. Choose **Pause** and compare **You** with **Friend**. The second number is the latest tick received from the other browser and can lag while playing. Let both settle, then have your friend press **+1 tick**. One tick advances the flood by 1/30 of a simulated second. Voice, flight and ordinary surface ripples continue in real time.
+5. Choose **Reset** to clear the tour wave. Anyone outside the tour stays on the regular sandbox timeline.
 
 The host sends a starting tick, clock time and speed over the reliable WebRTC channel. The guest estimates the clock difference using ping round trips. Each browser advances its own 160 × 160 shallow-water grid in fixed ticks, exchanging water and momentum between adjacent cells. A browser that falls behind replays up to six ticks per frame. Recent checkpoints let it correct a late pause. The paired tick readings travel with movement updates and never drive the simulation.
 
@@ -64,7 +71,7 @@ If the connection times out, check that the host is still waiting, try a new inv
 Use Node 22.12+ and run `npm ci`, then `npm run dev`. Run `npm run build` for a static build. The GitHub Pages workflow deploys this repository’s own `main`.
 
 - `npm run test:multiplayer` checks the shared state, timing, microphone lifecycle, water simulation and character rig. The character test uses headless WebGPU.
-- `npm run test:tour` checks invitations, synchronized demos, audio routing, tsunami playback and cross-section, timber materials and the animated skeleton. The last two checks use headless WebGPU.
+- `npm run test:tour` checks invitations, shared discoveries, audio routing, tsunami playback and cross-section, timber materials, the animated skeleton, water grid and lanterns. The last four checks use headless WebGPU.
 - `npm run test:multiplayer:browser -- --tour` adds a visit to all six stops to the browser test below.
 - Serve the game and set `MULTIPLAYER_URL` to its URL. With Chrome and Playwright available, `npm run test:multiplayer:browser` runs two isolated browser contexts with simulated microphones. Add `-- --local` to exercise the same-browser path without MQTT. The default test URL is `http://127.0.0.1:5220/`.
 - [Original game notes](STORY.md) · [Credits](CREDITS.md) · [License](LICENSE)

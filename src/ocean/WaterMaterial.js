@@ -165,6 +165,7 @@ export class WaterMaterial extends Material {
 		this.modules = [ commonModule, waterFresnelModule, ! this.xrPreview && waterHelpersModule, ! this.xrPreview && whaleWaterModule, S.module, sky && sky.module, CL && this.clouds.module,
 			SIM && S.shoreSim.module, REFL && this.reflection.module, this.cameraWaterHeightNode && this.cameraWaterHeightNode.module ].filter( Boolean );
 		if ( this.beacon && ! this.xrPreview ) this.modules.push( beamReceiverModule );
+		if ( S.extremeSea?.gridModule && ! this.xrPreview ) this.modules.push( S.extremeSea.gridModule );
 		this.setDefine( 'WATER_BEACON', this.beacon && ! this.xrPreview ? 1 : 0 );
 		if ( ! this.xrPreview ) {
 			this.bindings.waterSceneColor = { texture: this.sceneColorTexture };
@@ -683,6 +684,7 @@ ${ SF ? '		let foamLit = surfFoamLight( surf.foamInfo, N, L, V, sunLight, pos );
 	} else if ( dbg == 5 ) {
 		res = vec3f( fract( lagXZ.x * 0.1 ), fract( vHeight ), fract( lagXZ.y * 0.1 ) );
 	}
+${ S.extremeSea?.gridModule ? '	res = extremeSeaGrid( res, pos.xz );' : '' }
 	r.color = vec4f( res, 1.0 );
 	// camera velocity for TAA (default: static), plus the water mask (SceneRenderer) for the
 	// underwater pass: whether the visible surface is seen from below

@@ -1,7 +1,8 @@
-.crew [data-crew=tour] {
-	width: 100%; margin-top: 6px; color: #f6d79d; border-color: #d7b47c73;
+.crew [data-crew=tour], .crew [data-crew=trail] {
+	color: #f6d79d; border-color: #d7b47c73;
 }
 .crew [data-crew=tour]::before { content: '✧'; font-size: 15px; line-height: 1; }
+.crew [data-crew=trail]::before { content: '◇'; font-size: 15px; line-height: 1; color: #abecd2; }
 .dev-tour, .tour-invite {
 	--ink: #163b3c; --paper: #f6edd9; --faint: #635b48; --rule: #8e805e59;
 	position: fixed; z-index: 995; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right));
@@ -11,7 +12,7 @@
 	font: 500 13px/1.48 Inter, system-ui, sans-serif;
 }
 .dev-tour *, .tour-invite *, .tour-invite { box-sizing: border-box; }
-.dev-tour [hidden], .dev-tour.folded section { display: none; }
+.dev-tour [hidden], .dev-tour.folded section, .tour-invite [hidden], .tour-trail [hidden] { display: none; }
 .dev-tour header { display: flex; align-items: stretch; background: #102b30; color: var(--paper); }
 .dev-tour button, .dev-tour select, .tour-invite button {
 	font: 600 12px/1.35 Inter, system-ui, sans-serif; color: var(--ink); padding: 7px 9px; border: 1px solid var(--rule);
@@ -43,7 +44,8 @@
 .dev-tour p { margin: 11px 0; }
 .tour-heading { display: flex; align-items: center; justify-content: space-between; }
 .dev-tour[data-stop=tsunami] .tour-intro { font-weight: 650; font-size: 12px; }
-.dev-tour [data-tour=angle] { font-size: 11px; padding: 4px 8px; }
+.dev-tour [data-tour=angle], .dev-tour [data-tour=grid], .dev-tour [data-tour=cells] { font-size: 11px; padding: 4px 7px; }
+.tour-grid-key { font: 550 11px/1.4 Inter, sans-serif; margin: 4px 0 7px; color: #315856; display: flex; align-items: center; justify-content: space-between; }
 .tour-profile { display: block; width: 100%; height: 105px; border-radius: 5px; margin-bottom: 8px; }
 .dev-tour[data-stop=tsunami] .tour-modes { grid-template-columns: repeat(3, 1fr); }
 .dev-tour[data-stop=tsunami] .tour-reading { white-space: pre-line; }
@@ -67,6 +69,39 @@
 .tour-pin { position: fixed; z-index: 940; pointer-events: none; top: 0; left: 0; }
 .tour-pin i { position: absolute; top: -10px; left: -8px; width: 16px; height: 20px; background: #fdd38a; clip-path: polygon(50% 0%, 100% 100%, 50% 80%, 0% 100%); }
 .tour-pin span { position: absolute; top: 14px; transform: translateX(-50%); white-space: nowrap; border-radius: 4px; padding: 4px 7px; font: 600 12px/1.4 Inter, sans-serif; background: #102b30dd; color: #fff1ca; }
+.tour-trail { color: #fff2d7; font: 500 12px/1.3 Inter, sans-serif; }
+.tour-trail button { cursor: pointer; font: inherit; color: inherit; }
+.tour-trail button:focus-visible { outline: 2px solid #ffdd9f; outline-offset: 3px; }
+.trail-compass, .trail-open, .trail-sign span {
+	display: flex; align-items: center; background: linear-gradient(110deg, #0a282ef5, #113239e8);
+	border: 1px solid #ebc48988; box-shadow: 0 6px 25px #001b2455; backdrop-filter: blur(9px);
+}
+.trail-compass { position: fixed; z-index: 988; top: 16px; right: 16px; border-radius: 8px; gap: 12px; padding: 12px 9px 12px 14px; }
+.trail-compass svg { width: 46px; height: 46px; }
+.trail-compass button { padding: 4px 8px; border: none; background: transparent; font-size: 21px; color: #cad9ce; }
+.trail-compass button:hover { color: #ffda99; }
+.tour-trail small { color: #e7c38a; font-weight: 650; font-size: 10px; text-transform: uppercase; letter-spacing: .14em; }
+.tour-trail strong { display: block; margin-top: 3px; font: 400 19px/1.1 'IM Fell English', Georgia, serif; }
+.trail-count { display: flex; gap: 3px; margin-top: 5px; }
+.trail-count i { height: 2px; width: 18px; background: #638581; }
+.trail-count .found { background: #faca83; }
+.trail-sign { position: fixed; z-index: 880; pointer-events: none; top: 0; left: 0; }
+.trail-sign span { position: absolute; transform: translate(-50%, -100%); top: -20px; border-radius: 20px; padding: 6px 13px 6px 9px; gap: 7px; white-space: nowrap; }
+.trail-sign b { font-weight: 550; }
+.trail-sign svg { width: 20px; height: 20px; stroke: #f0c67f; stroke-width: 1.8; stroke-linecap: round; fill: none; }
+.trail-sign::before { content: ''; position: absolute; left: -.5px; bottom: 0; width: 1px; height: 21px; background: #f6ce90; }
+.trail-sign::after { content: ''; position: absolute; width: 5px; height: 5px; background: #f6ce90; transform: translate(-50%, -50%) rotate(45deg); }
+.trail-open {
+	position: fixed; z-index: 972; bottom: max(38px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+	padding: 11px 18px 11px 14px; gap: 14px; text-align: left; border-radius: 8px;
+}
+.trail-open:hover { border-color: #fff0b9; }
+.trail-open kbd { font: 650 15px/32px Inter, sans-serif; width: 32px; text-align: center; background: #f9dcac; color: #142f34; border-radius: 5px; }
+.trail-open i { font-size: 19px; color: #f3c67e; font-style: normal; }
+@media (max-width: 630px) {
+	.trail-compass { top: 96px; right: 10px; transform: scale(.86); transform-origin: right top; }
+	.trail-open { bottom: 14px; white-space: nowrap; }
+}
 @media (max-width: 950px) {
 	.dev-tour, .tour-invite { width: min(292px, calc(100vw - 20px)); right: 10px; top: 10px; font-size: 12px; }
 	.dev-tour section { padding: 10px 12px; }

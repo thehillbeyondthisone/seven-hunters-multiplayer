@@ -54,6 +54,8 @@ jobs:
           node test/xr-bridge.mjs
           node test/xr-bridge-session.mjs
       - run: npm run build
+      - name: Keep tour modules reachable from the two earlier releases
+        run: node tools/build/tour-compat.mjs dist --fetch
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

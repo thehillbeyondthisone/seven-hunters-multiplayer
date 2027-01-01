@@ -36,6 +36,8 @@ async function start( context, name, url ) {
 	const page = await context.newPage();
 	pages.set( name, page );
 	if ( tour ) {
+		// Simulate an old Pages tab whose separate demo URLs disappeared.
+		await page.route( /\/assets\/\w+Demo-[\w-]+\.js$/, route => route.abort() );
 		canRequests.set( page, 0 );
 		page.on( 'request', request => {
 			if ( new URL( request.url() ).pathname.endsWith( '/oil-can-atlas.glb' ) )
@@ -207,8 +209,20 @@ async function verifyTour( host, guest, both ) {
 	await tryMode( 'tsunami', 'crest' );
 	await atTick( 540 );
 	await shot( 'tsunami' );
+	await guest.locator( '[data-tour=grid]' ).click();
+	await waitBoth( () => window.__app.extremeSea.gridVisible && window.__app.multiplayer.surge.tick === 540 );
+	await shot( 'grid' );
+	await guest.locator( '[data-tour=cells]' ).click();
+	await guest.waitForFunction( () => document.querySelector( '.tour-grid-key span' ).textContent.includes( 'm/s' ) );
+	const cell = () => guest.evaluate( () => window.__app.multiplayer.tour.cellView?.slice( 0, 2 ) );
+	const positionBeforeStep = await cell();
+	assert.ok( positionBeforeStep );
+	await shot( 'cells' );
 	await tryMode( 'tsunami', 'step', guest );
 	await atTick( 541 );
+	assert.deepEqual( await cell(), positionBeforeStep, 'the probe stays on the same cell while stepping' );
+	await guest.locator( '[data-tour=angle]' ).click();
+	await guest.waitForFunction( () => window.__app.camera.position.y === 205 );
 	await host.locator( '[data-tour=angle]' ).click();
 	await host.waitForFunction( () => window.__app.camera.position.y === 185 );
 	assert.equal( await guest.evaluate( () => window.__app.camera.position.y ), 205, 'only the local view moved' );
@@ -221,6 +235,10 @@ async function verifyTour( host, guest, both ) {
 	const frozen = await host.evaluate( () => window.__app.multiplayer.tour.tide.tick );
 	await atTick( frozen );
 	await shot( 'pause' );
+	await waitBoth( () => window.__app.extremeSea.gridVisible );
+	await host.locator( '[data-tour=grid]' ).click();
+	await waitBoth( () => ! window.__app.extremeSea.gridVisible );
+	await atTick( frozen );
 	const samples = await both( page => page.evaluate( () => {
 		const { multiplayer: s, extremeSea } = window.__app;
 		return [ s.surge.tick, ...[ -550, -450, -350, -250, -150 ].map( x => extremeSea.sample( x, 100 ).height ) ];
@@ -231,6 +249,8 @@ async function verifyTour( host, guest, both ) {
 	await waitBoth( () => ! window.__app.multiplayer.surge.active && ! window.__app.extremeSea.solver );
 	await tryMode( 'tsunami', 'play' );
 	await waitBoth( () => window.__app.multiplayer.surge.active );
+	await host.locator( '[data-tour=grid]' ).click();
+	await waitBoth( () => window.__app.extremeSea.gridVisible );
 
 	step( 'Tour · leave independently and keep both microphone tracks live' );
 	await guest.locator( '[data-tour=exit]' ).click();
@@ -238,9 +258,47 @@ async function verifyTour( host, guest, both ) {
 	assert.ok( await host.evaluate( () => window.__app.multiplayer.tour.active && window.__app.multiplayer.surge.active ) );
 	await host.locator( '[data-tour=exit]' ).click();
 	await waitBoth( () => ! window.__app.multiplayer.tour?.active && window.__app.multiplayer.connected &&
-		! window.__app.multiplayer.surge.active && ! window.__app.freeCam && window.__app.multiplayer.voice.graph.pan.rolloffFactor > 0 );
+		! window.__app.multiplayer.surge.active && ! window.__app.freeCam && ! window.__app.extremeSea.gridVisible &&
+		window.__app.multiplayer.voice.graph.pan.rolloffFactor > 0 );
 	await both( verifyVoice );
 	assert.deepEqual( await micIds(), microphones, 'tour did not restart either microphone' );
+
+	step( 'Trail · find the lanterns without moving the other keeper' );
+	await both( page => page.evaluate( () => window.__app.multiplayer.place( 'west' ) ) );
+	await host.locator( '[data-crew=trail]' ).click();
+	await join.click();
+	const onTrail = () => waitBoth( () => window.__app.multiplayer.tour.stop === 'trail' &&
+		window.__app.multiplayer.tour.panel.trail.beacons.lamps.length === 6 );
+	await onTrail();
+	await shot( 'trail' );
+	const order = [ 'sound', 'tsunami', 'air', 'avatar', 'wood', 'cargo' ];
+	for ( const [ i, key ] of order.entries() ) {
+		step( 'Trail · ' + key );
+		const finder = i % 2 ? host : guest;
+		const partner = i % 2 ? guest : host;
+		const position = () => partner.evaluate( () => [ window.__app.player.position.x, window.__app.player.position.z ] );
+		const before = await position();
+		await finder.evaluate( key => {
+			const s = window.__app.multiplayer;
+			const site = s.tour.panel.trail.sites.find( b => b.key === key );
+			const x = site.x + 3.2 * Math.sin( site.yaw ), z = site.z + 3.2 * Math.cos( site.yaw );
+			const y = s.app.terrainData.heightAt( x, z );
+			s.moveTo( x, y + .05, z, site.yaw, Math.atan2( site.y - y - .53, 3.2 ) );
+		}, key );
+		await finder.waitForFunction( key => window.__app.multiplayer.tour.panel.trail.near?.key === key, key );
+		if ( shots ) await shot( 'trail-' + key );
+		if ( i % 2 ) await finder.locator( '[data-trail=open]' ).click();
+		else await finder.keyboard.press( 't' );
+		await expectStop( key );
+		const after = await position();
+		assert.ok( Math.hypot( after[ 0 ] - before[ 0 ], after[ 1 ] - before[ 1 ] ) < 1, 'opening a beacon leaves the other player in place' );
+		await partner.locator( '[data-tour=next]' ).click();
+		await onTrail();
+	}
+	await waitBoth( () => window.__app.multiplayer.tour.visited.size === 6 );
+	await host.locator( '[data-trail=leave]' ).click();
+	await waitBoth( () => ! window.__app.multiplayer.tour.active && ! document.querySelector( '.tour-trail' ) );
+	assert.deepEqual( await micIds(), microphones );
 }
 
 try {

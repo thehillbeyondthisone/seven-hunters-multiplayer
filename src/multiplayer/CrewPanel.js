@@ -41,7 +41,10 @@ export class CrewPanel {
 					<button data-crew="copy" hidden>Copy</button>
 					<button data-crew="leave" hidden>Leave</button>
 				</div>
-				<button data-crew="tour">Guide tour</button>
+				<div class="crew-row">
+					<button data-crew="tour">Guide tour</button>
+					<button data-crew="trail" title="Discover six beacons together on foot">Walk trail</button>
+				</div>
 				<div class="crew-label">Shared weather</div>
 				<div class="crew-row" data-group="weather"></div>
 				<div class="crew-row" data-group="light"></div>
@@ -59,6 +62,7 @@ export class CrewPanel {
 		const c = this.controls;
 		c.invite.onclick = () => session.invite();
 		c.tour.onclick = () => session.tour.open();
+		c.trail.onclick = () => session.tour.open( true );
 		c.link.onclick = () => c.link.select();
 		c.copy.onclick = () => this.copy();
 		c.leave.onclick = () => session.link?.close();
@@ -79,7 +83,7 @@ export class CrewPanel {
 		this.light = group( 'light', lightOptions, [ 'Noon', 'Dusk', 'Night' ] );
 		group( 'place', [ 'west', 'yard', 'room' ], [ 'West landing', 'Yard', 'Inside' ] );
 		root.addEventListener( 'click', e => { if ( e.target.closest( 'button' ) ) e.target.closest( 'button' ).blur(); } );
-		document.addEventListener( 'pointerlockchange', () => this.collapse( !! document.pointerLockElement ) );
+		document.addEventListener( 'pointerlockchange', () => this.collapse( !! document.pointerLockElement || !! session.tour?.walking ) );
 		window.addEventListener( 'keydown', e => {
 			if ( ! session.started || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'INPUT' ) return;
 			if ( e.code === 'KeyV' ) this.toggleMic();
@@ -127,6 +131,8 @@ export class CrewPanel {
 	refresh() {
 		const s = this.session, c = this.controls, sharing = s.link?.host && ! s.connected;
 		c.invite.hidden = !! s.link;
+		c.trail.hidden = !! s.guest || !! s.tour?.walking;
+		c.tour.hidden = s.tour?.stop === 'trail';
 		text( c.tour, s.tour?.active ? 'Show tour' : s.guest ? ( s.tour?.offer ? 'Join tour' : 'Request tour' ) : 'Guide tour' );
 		c.tour.disabled = !! s.guest && ! s.connected;
 		c.link.hidden = c.copy.hidden = ! sharing;

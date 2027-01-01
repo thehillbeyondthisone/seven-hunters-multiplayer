@@ -4,6 +4,16 @@ import { stops } from '../src/multiplayer/tour/Stops.js';
 import { Camera } from '../src/engine/scene/Camera.js';
 import { Watch } from '../src/multiplayer/Watch.js';
 import { peerTick } from '../src/multiplayer/tour/TsunamiDemo.js';
+import { trailTarget } from '../src/multiplayer/tour/Trail.js';
+
+const lamps = Object.entries( stops ).map( ( [ key, { beacon: [ x, z ] } ] ) => ( { key, x, y: 80.6, z } ) );
+const outside = { x: -19, y: 82, z: 25 };
+assert.equal( trailTarget( outside, lamps, new Set() ).waypoint.z, 21, 'lead the walker through the south gate' );
+const yard = { x: -9, y: 82, z: 16 };
+const { near, destination } = trailTarget( yard, lamps, new Set( [ 'avatar' ] ) );
+assert.equal( near.key, 'avatar' );
+assert.equal( destination.key, 'wood', 'route to an undiscovered lantern, keep nearby revisits possible' );
+assert.equal( trailTarget( { ...yard, y: 92 }, lamps, new Set() ).near, null, 'cannot trigger from high above' );
 
 class Panel {
 	prompts = 0;
@@ -153,6 +163,11 @@ try {
 	assert.equal( guest.seaTime, 38, 'quarter speed lasts beyond normal sandbox expiry' );
 	host.tryMode( 'pause' );
 	await deliver();
+	const oldMode = guest.modeAt;
+	guest.setGrid( true );
+	await deliver();
+	assert.ok( host.grid && guest.grid );
+	assert.equal( guest.modeAt, oldMode, 'changing the overlay preserves the paused frame' );
 	time += 280;
 	guest.tryMode( 'step' );
 	await deliver();
@@ -195,6 +210,39 @@ try {
 	await deliver();
 	assert.ok( avatar.disposed && ! guest.active && ! guest.offer );
 
+	const moves = guest.session.moves.length;
+	host.travel = guest.travel = true;
+	host.open( true );
+	await deliver();
+	assert.equal( guest.active, false );
+	guest.join();
+	await deliver();
+	assert.ok( guest.walking && ! guest.demo && ! host.demo );
+	guest.discover( 'sound' );
+	await deliver();
+	assert.equal( host.stop, 'sound' );
+	assert.deepEqual( [ ...guest.visited ], [ 'sound' ] );
+	host.discover( 'trail' );
+	await deliver();
+	assert.equal( guest.stop, 'trail' );
+	assert.ok( ! guest.demo );
+	guest.exit();
+	await deliver();
+	host.discover( 'tsunami' );
+	host.setGrid( true );
+	await deliver();
+	guest.join();
+	await deliver();
+	assert.deepEqual( [ ...guest.visited ], [ 'sound', 'tsunami' ] );
+	assert.equal( guest.session.moves.length, moves, 'the walking trail never teleports a guest' );
+	assert.ok( guest.grid && ! guest.tide );
+	guest.discover( 'trail' );
+	await deliver();
+	assert.ok( ! guest.grid && ! host.grid );
+	host.exit();
+	await deliver();
+	assert.ok( ! guest.walking && ! guest.visited.size );
+
 	host.open();
 	await deliver();
 	assert.ok( ! guest.active, 'a new tour needs fresh consent' );
@@ -210,4 +258,4 @@ try {
 } finally {
 	for ( const [ name, load ] of loaders ) stops[ name ].load = load;
 }
-console.log( 'PASS developer tour consent, routing, validation, pins, rejoining, stale loads and disconnect.' );
+console.log( 'PASS tour consent, routing, shared discoveries, grid toggles, late joins, stale loads and disconnect.' );

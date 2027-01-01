@@ -11,7 +11,11 @@ export class ExtremeSea {
 		this.tsunamiHeight = 10;
 		this.res = 160; this.size = 1536;
 		this.data = new StorageBuffer( { label: 'extremeSeaField', count: this.res ** 2, type: 'vec4f', data: new Float32Array( this.res ** 2 * 4 ) } );
-		this.params = new UniformBlock( 'ExtremeSeaParams', { enabled: [ 'f32', 0 ], size: [ 'f32', this.size ], res: [ 'u32', this.res ], min: [ 'vec2f', new Vector2( - this.size / 2, - this.size / 2 ) ], blast: [ 'vec4f', [ 0, 0, - 1, 0 ] ] }, { label: 'extremeSea' } );
+		this.params = new UniformBlock( 'ExtremeSeaParams', {
+			enabled: [ 'f32', 0 ], size: [ 'f32', this.size ], res: [ 'u32', this.res ], grid: [ 'f32', 0 ],
+			min: [ 'vec2f', new Vector2( - this.size / 2, - this.size / 2 ) ], probe: [ 'vec2f', new Vector2( -1, -1 ) ],
+			blast: [ 'vec4f', [ 0, 0, - 1, 0 ] ],
+		}, { label: 'extremeSea' } );
 		this.module = new ShaderModule( { name: 'extremeSea', deps: [ commonModule ], uniforms: this.params, uniformName: 'extremeSeaP', bindings: { extremeSeaField: { storage: this.data, access: 'read' } }, code: /* wgsl */`
 fn extremeSeaSample( xz: vec2f ) -> vec4f {
 	if ( extremeSeaP.enabled < 0.5 ) { return vec4f( 0.0 ); }
@@ -36,9 +40,19 @@ fn extremeSeaNormal( xz: vec2f ) -> vec3f {
 	let dz = extremeSeaSample( xz + vec2f( 0.0, e ) ).x - extremeSeaSample( xz - vec2f( 0.0, e ) ).x;
 	return normalize( vec3f( - dx / ( 2.0 * e ), 1.0, - dz / ( 2.0 * e ) ) );
 }` } );
+		// Fragment-only study. Keep derivatives out of the water query and plume.
+		this.gridModule = new ShaderModule( { name: 'seaGrid', deps: [ this.module ], code: GRID } );
 		// Precompile includes hidden meshes. Warm the burst during loading so its
 		// short lifetime cannot elapse while the first-use pipeline compiles.
 		this.makePlume(); this.plume.visible = false;
+	}
+	get gridVisible() { return this.params.fields.grid.value === 1; }
+	setGrid( visible ) { this.params.fields.grid.value = visible ? 1 : 0; }
+	probeCell( x, z ) {
+		const { min, probe } = this.params.fields;
+		const dx = this.size / this.res;
+		if ( x === undefined ) probe.value.set( -1, -1 );
+		else probe.value.set( Math.floor( ( x - min.value.x ) / dx ), Math.floor( ( z - min.value.y ) / dx ) );
 	}
 	setTsunamiHeight( value ) {
 		if ( Number.isFinite( Number( value ) ) ) this.tsunamiHeight = Math.max( 1, Math.min( 250, Number( value ) ) );
@@ -121,3 +135,74 @@ fn extremeSeaNormal( xz: vec2f ) -> vec3f {
 		source.onended = () => { source.disconnect(); gain.disconnect(); };
 	}
 }
+
+// Sample the same 9.6 m cells as ShallowSea. Keep the lattice in world XZ
+// so it stays still when the independent short-wave surface moves beneath it.
+const GRID = /* wgsl */`
+fn seaGridLines( cell: vec2f, footprint: vec2f, stride: f32 ) -> vec2f {
+	let d = abs( fract( cell / stride + .5 ) - .5 ) * stride / footprint;
+	let fade = vec2f( 1. ) - smoothstep( vec2f( .10 ), vec2f( .30 ), footprint / stride );
+	let ink = ( vec2f( 1. ) - smoothstep( vec2f( .04 ), vec2f( .93 ), d ) ) * fade;
+	let rim = ( vec2f( 1. ) - smoothstep( vec2f( .65 ), vec2f( 1.57 ), d ) ) * fade;
+	return vec2f( max( ink.x, ink.y ), max( rim.x, rim.y ) );
+}
+
+fn extremeSeaGrid( water: vec3f, xz: vec2f ) -> vec3f {
+	if ( extremeSeaP.grid < .5 ) { return water; }
+	let n = f32( extremeSeaP.res );
+	let cell = ( xz - extremeSeaP.min ) * ( n / extremeSeaP.size );
+	let dx = dpdx( cell );
+	let dy = dpdy( cell );
+	if ( any( cell < vec2f( 0. ) ) || any( cell >= vec2f( n ) ) ) { return water; }
+	let footprint = max( sqrt( dx * dx + dy * dy ), vec2f( 1e-6 ) );
+	// As rows become finer than a pixel, keep only every third or ninth
+	// boundary. The distance calculation stays continuous across cell edges.
+	let lines = max( seaGridLines( cell, footprint, 1. ) * .29,
+		max( seaGridLines( cell, footprint, 3. ) * .43, seaGridLines( cell, footprint, 9. ) * .59 ) );
+	let light = mix( 1., .16, frame.night );
+	let petrol = vec3f( .005, .028, .036 ) * light;
+	let rim = mix( water, petrol, lines.y * 1.25 );
+	var base = mix( rim, vec3f( .115, .91, .77 ) * light, lines.x );
+	// Outline the precise cell shown in this keeper's speed readout.
+	if ( all( floor( cell ) == extremeSeaP.probe ) ) {
+		let edge = ( vec2f( .5 ) - abs( fract( cell ) - .5 ) ) / footprint;
+		let border = 1. - smoothstep( .65, 1.6, min( edge.x, edge.y ) );
+		base = mix( base, vec3f( 1.8, 1.45, .68 ) * light, .075 + .89 * border );
+	}
+	// The storage buffer still holds the previous flood after a reset.
+	if ( extremeSeaP.enabled < .5 ) { return base; }
+
+	// An odd stride always selects a real cell center. Read its depth and
+	// velocity directly instead of interpolating across land or opposing flows.
+	let span = 1. / max( footprint.x, footprint.y );
+	let stride = select( select( 9., 3., span > 6.5 ), 1., span > 19.5 );
+	let center = ( floor( cell / stride ) + .5 ) * stride;
+	if ( any( center >= vec2f( n ) ) || span * stride < 6. ) { return base; }
+	let index = vec2u( center );
+	// Nested samples keep the coarser arrows in place while new ones fade in.
+	let major = all( index % 9u == vec2u( 4u ) );
+	let gap = span * select( select( 1., 3., all( index % 3u == vec2u( 1u ) ) ), 9., major );
+	let opacity = select( smoothstep( 19.5, 31., gap ), smoothstep( 6., 12., gap ), major );
+	let state = extremeSeaField[ index.y * extremeSeaP.res + index.x ];
+	let speed = length( state.yz );
+	if ( state.w <= .005 || speed < .15 ) { return base; }
+
+	// Invert the local pixel-to-cell mapping. Flow follows the visible slope
+	// of the water, while the arrowhead and strokes keep their screen widths.
+	let det = dx.x * dy.y - dy.x * dx.y;
+	if ( abs( det ) < 1e-10 ) { return base; }
+	let project = mat2x2f( dy.y, -dx.y, -dy.x, dx.x ) * ( 1. / det );
+	let offset = project * ( cell - center );
+	let dir = normalize( project * state.yz );
+	let p = vec2f( dot( offset, dir ), abs( dot( offset, vec2f( -dir.y, dir.x ) ) ) );
+	let radius = min( gap * .28, 8.25 );
+	let shaft = length( p - vec2f( clamp( p.x, -radius, radius ), 0. ) );
+	let tip = p - vec2f( radius, 0. );
+	let wing = radius * vec2f( -.72, .57 );
+	let head = length( tip - wing * sat( dot( tip, wing ) / dot( wing, wing ) ) );
+	let d = min( shaft, head ) - clamp( .115 * radius, .65, 1.38 );
+	let strength = smoothstep( .15, .9, speed ) * opacity;
+	let ink = mix( vec3f( .28, 1.66, 1.36 ), vec3f( 2.2, 1.06, .17 ), smoothstep( 6., 12., speed ) ) * light;
+	let shadow = mix( base, petrol, .90 * strength * ( 1. - smoothstep( .18, 1.38, d ) ) );
+	return mix( shadow, ink, strength * ( 1. - smoothstep( -.56, .56, d ) ) );
+}`;

@@ -8,6 +8,8 @@ export class Tour {
 	constructor( session, Panel = TourPanel ) {
 		this.session = session;
 		this.active = this.following = false;
+		this.walking = this.grid = false;
+		this.visited = new Set();
 		this.travel = true;
 		this.id = this.revision = this.generation = 0;
 		this.mark = this.demo = this.offer = this.tide = null;
@@ -21,7 +23,7 @@ export class Tour {
 	sync() {
 		if ( ! this.session.guest && this.active ) {
 			this.send( { event: 'show', stop: this.stop, mode: this.mode, mark: this.mark, revision: this.revision,
-				modeAt: this.modeAt, tide: this.tide } );
+				modeAt: this.modeAt, tide: this.tide, grid: this.grid, walking: this.walking, visited: [ ...this.visited ] } );
 		}
 	}
 
@@ -39,6 +41,8 @@ export class Tour {
 				if ( this.following ) this.sync();
 			}
 			if ( this.following && msg.event === 'try' && msg.stop === this.stop ) this.tryMode( msg.mode );
+			if ( this.following && msg.event === 'grid' && typeof msg.value === 'boolean' ) this.setGrid( msg.value );
+			if ( this.following && this.walking && msg.event === 'discover' ) this.discover( msg.stop );
 			return;
 		}
 		if ( msg.event === 'end' && msg.id === this.offer?.id ) return this.close();
@@ -53,7 +57,8 @@ export class Tour {
 		else if ( fresh ) this.panel.prompt();
 	}
 
-	open() {
+	open( walk = false ) {
+		if ( walk && ! this.session.guest && this.active ) return this.go( 'trail' );
 		if ( this.active ) return this.panel.fold( false );
 		if ( this.session.guest ) {
 			if ( this.offer ) return this.panel.prompt();
@@ -65,7 +70,7 @@ export class Tour {
 		this.revision = 0;
 		this.active = true;
 		this.session.voice.unlock();
-		this.go( 'cargo' );
+		this.go( walk ? 'trail' : 'cargo' );
 	}
 
 	join() {
@@ -78,19 +83,45 @@ export class Tour {
 
 	accept( msg ) {
 		this.mark = msg.mark;
+		this.walking = !! msg.walking;
+		this.visited = new Set( msg.visited );
+		this.grid = msg.stop === 'tsunami' && !! msg.grid;
 		this.tide = msg.stop === 'tsunami' ? msg.tide : null;
 		if ( msg.stop !== this.stop ) this.enter( msg.stop, msg.mode );
 		else if ( msg.mode !== this.mode || msg.modeAt !== this.modeAt ) this.setMode( msg.mode );
 		this.modeAt = msg.modeAt;
 		this.revision = msg.revision;
+		if ( this.stop === 'tsunami' ) this.session.app.extremeSea?.setGrid( this.grid );
 		this.panel.refresh();
 	}
 
 	go( stop ) {
-		if ( ! this.active || this.session.guest || ! Object.hasOwn( stops, stop ) ) return;
+		if ( ! this.active || this.session.guest || ( stop !== 'trail' && ! Object.hasOwn( stops, stop ) ) ) return;
+		if ( stop === 'trail' ) this.walking = true;
+		else this.visited.add( stop );
 		this.mark = this.tide = null;
+		this.grid = false;
 		this.modeAt = ++this.revision;
-		this.enter( stop, stops[ stop ].start );
+		this.enter( stop, stop === 'trail' ? 'explore' : stops[ stop ].start );
+		this.sync();
+	}
+
+	// Walking partners may open each other's finds. This never moves either
+	// camera. Each keeper can opt into the staged view from their field notes.
+	discover( stop ) {
+		if ( ! this.active || ! this.walking || this.stop === stop || typeof stop !== 'string' ||
+			( stop !== 'trail' && ! Object.hasOwn( stops, stop ) ) ) return;
+		if ( this.session.guest ) return this.send( { event: 'discover', stop } );
+		this.go( stop );
+	}
+
+	setGrid( value ) {
+		if ( this.stop !== 'tsunami' || typeof value !== 'boolean' || value === this.grid ) return;
+		if ( this.session.guest ) return this.send( { event: 'grid', value } );
+		this.grid = value;
+		this.revision ++;
+		this.session.app.extremeSea?.setGrid( value );
+		this.panel.refresh();
 		this.sync();
 	}
 
@@ -98,40 +129,43 @@ export class Tour {
 		const generation = ++this.generation;
 		if ( this.stop !== stop ) this.returnFromFlight();
 		this.closeView = false;
+		this.cellView = null;
 		this.demo?.dispose();
 		this.demo = null;
 		this.failed = false;
 		this.stop = stop;
 		this.mode = mode;
 		this.panel.render();
-		if ( this.travel ) this.visit();
+		if ( stop === 'trail' ) return;
+		if ( this.travel && ! this.walking ) this.visit();
 		try {
 			const Demo = await stops[ stop ].load();
 			if ( generation !== this.generation ) return;
-			this.demo = new Demo( this.session );
+			this.demo = new Demo( this.session, stops[ stop ] );
 			this.demo.set( this.mode );
 		} catch ( error ) {
 			if ( generation !== this.generation ) return;
 			this.demo?.dispose();
 			this.demo = null;
 			this.failed = true;
-			console.warn( 'Tour exhibit unavailable', error );
+			console.warn( 'Could not start tour stop ' + stop, error );
 		}
 		this.panel.refresh();
 	}
 
 	visit( close = false ) {
-		if ( ! this.active ) return;
+		if ( ! this.active || this.stop === 'trail' ) return;
 		const s = stops[ this.stop ];
 		this.closeView = !! close && !! s.closeView;
-		const [ cx, startZ, tx, ty, tz, separation, altitude ] = this.closeView ? s.closeView : s.view;
+		this.cellView = close === 'cells' ? this.demo?.cellView?.() : null;
+		const [ cx, startZ, tx, ty, tz, separation, altitude ] = this.cellView || ( this.closeView ? s.closeView : s.view );
 		const { back = 0, turn = 0 } = this.panel.framing?.() || {};
 		const side = this.session.guest ? separation : -separation;
 		const angle = altitude ? Math.atan2( cx - tx, startZ - tz ) : 0;
 		const z = startZ + back - side * Math.sin( angle );
 		const x = cx + side * Math.cos( angle );
 		const { app } = this.session;
-		const yaw = Math.atan2( x - tx, z - tz ) - turn;
+		const yaw = this.cellView ? 0 : Math.atan2( x - tx, z - tz ) - turn;
 		const range = Math.hypot( tx - x, tz - z );
 		if ( altitude ) {
 			if ( ! this.session.surge.available ) return;
@@ -140,7 +174,7 @@ export class Tour {
 			this.beforeFlight ??= { freeCam, position: ( freeCam ? camera : player ).position.clone(), yaw: from.yaw, pitch: from.pitch };
 			app.setFreeCam( true );
 			fly.velocity.set( 0, 0, 0 );
-			fly.setPose( { x, y: altitude, z }, yaw, Math.atan2( ty - altitude, range ) );
+			fly.setPose( { x, y: altitude, z }, yaw, this.cellView ? -1.55 : Math.atan2( ty - altitude, range ) );
 			app.cameraCut();
 			return;
 		}
@@ -206,7 +240,8 @@ export class Tour {
 		this.returnFromFlight();
 		this.demo?.dispose();
 		this.demo = this.mark = this.stop = this.mode = this.tide = null;
-		this.active = this.following = false;
+		this.active = this.following = this.walking = this.grid = false;
+		this.visited.clear();
 		if ( ! keepOffer ) this.offer = null;
 		this.panel.hide();
 	}
@@ -220,6 +255,6 @@ export class Tour {
 	update( dt ) {
 		if ( ! this.active ) return;
 		this.demo?.update( dt );
-		this.panel.update();
+		this.panel.update( dt );
 	}
 }
