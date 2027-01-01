@@ -62,7 +62,8 @@ export class Partner {
 		model.poseModifier = () => this.animate();
 	}
 
-	update( dt, pose, speaking = false ) {
+	update( dt, pose, speaking = false, holding = null ) {
+		this.holding = holding;
 		const group = this.group;
 		if ( ! pose ) {
 			group.visible = false;
@@ -150,6 +151,19 @@ export class Partner {
 			limb.ankle( knee - pitch - swing * .2, 0, -roll );
 			// Drop the arms out of the bind pose. Counter-swing on land, scull
 			// with both hands while treading water.
+			if ( this.holding === 'laser' && side > 0 && swim < .5 ) {
+				limb.shoulder( 1.24 + this.pitch, 0, -.77 );
+				limb.elbow( .32 );
+				continue;
+			}
+			if ( this.holding === 'gun' && swim < .5 ) {
+				// Bend the right elbow into the grip, reach farther with the
+				// left and pitch both arms around the shoulder line.
+				const aim = Math.max( -.46, this.pitch );
+				limb.shoulder( ( side > 0 ? .39 : .89 ) + aim, side > 0 ? .7 : -.61, -side );
+				limb.elbow( side > 0 ? 1.33 : .5 );
+				continue;
+			}
 			limb.shoulder( -.14 - side * stride * forward * ( .36 + .16 * run ) + .8 * swim,
 				0, side * ( -.61 + swim * ( .73 + .35 * Math.sin( time * 3 ) ) ) );
 			limb.elbow( .12 + side * sway + .36 * run + .25 * swim );

@@ -7,9 +7,18 @@ import { standard } from '../materials/Materials.js';
 
 const BASE = ( import.meta.env?.BASE_URL || '/' ) + 'models/dev-weapons/';
 
+// Share immutable mesh buffers and maps between keepers. Each instance still
+// has its own transforms and barrel rotation. Allow a failed fetch to retry.
+let source;
+export async function loadMinigun() {
+	source ??= build().catch( error => { source = null; throw error; } );
+	const group = ( await source ).clone();
+	return { group, barrels: group.getObjectByName( 'rotating barrel cluster' ) };
+}
+
 // The author's original meshes and PBR textures, flattened into metre-scale model space.
 // Separate only the front barrel cluster so it can spin independently of the handles/body.
-export async function loadMinigun() {
+async function build() {
 	const url = BASE + 'minigun.glb';
 	const bytes = globalThis.__assetFile ? await globalThis.__assetFile( url ) : await fetch( url ).then( r => {
 		if ( ! r.ok ) throw new Error( `Minigun model: HTTP ${ r.status }` );
@@ -48,5 +57,5 @@ export async function loadMinigun() {
 			const mesh = new Mesh( geo, mat ); mesh.frustumCulled = false; parent.add( mesh );
 		}
 	}
-	return { group, barrels };
+	return group;
 }

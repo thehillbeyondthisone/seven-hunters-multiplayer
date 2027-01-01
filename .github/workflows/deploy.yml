@@ -29,6 +29,8 @@ jobs:
           node test/multiplayer.mjs
           node test/voice.mjs
           node test/surge.mjs
+          node test/kit.mjs
+          node test/kit-lock.mjs
       - name: Check tour controls, spatial audio and tsunami cross-section
         run: |
           node test/tour.mjs

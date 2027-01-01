@@ -8,6 +8,7 @@ import { Link } from './Link.js';
 import { Watch, validPose, follow } from './Watch.js';
 import { CrewPanel } from './CrewPanel.js';
 import { Tour } from './tour/Tour.js';
+import { KeeperKit } from './kit/KeeperKit.js';
 
 export class Multiplayer {
 	constructor( app ) {
@@ -28,6 +29,7 @@ export class Multiplayer {
 		this.seq = this.nextMove = this.nextSync = 0;
 		this.remote = this.target = null;
 		this.place( 'west', !! this.key );
+		this.kit = new KeeperKit( this );
 		this.panel = new CrewPanel( this );
 		this.tour = new Tour( this );
 		if ( app.audio ) {
@@ -74,6 +76,7 @@ export class Multiplayer {
 		this.key = null;
 		this.nextSync = 0;
 		if ( ! this.guest ) this.link.send( this.watch.snapshot() );
+		this.kit.sync();
 		this.tour.sync();
 		this.tour.panel.refresh();
 		this.panel.refresh();
@@ -81,6 +84,7 @@ export class Multiplayer {
 
 	left( reason ) {
 		this.tour.disconnected();
+		this.kit.disconnected();
 		this.watch.local();
 		this.remote = this.target = this.link = this.key = null;
 		this.status( reason );
@@ -99,6 +103,7 @@ export class Multiplayer {
 
 	moveTo( x, y, z, yaw, pitch ) {
 		const a = this.app, p = a.player;
+		this.kit?.lock.close();
 		a.setFreeCam( false );
 		p.mode = 'walk';
 		p.busy = p.grounded = false;
@@ -139,6 +144,7 @@ export class Multiplayer {
 			return;
 		}
 		if ( msg.type === 'tour' ) return this.tour.receive( msg );
+		if ( msg.type === 'kit' ) return this.kit.receive( msg );
 		const w = this.watch;
 		if ( msg.type === 'step' && this.remote && [ 'sand', 'wetsand', 'rock', 'grass', 'wood', 'water' ].includes( msg.surface ) ) {
 			const { x, feetY, z } = this.remote;
@@ -162,10 +168,12 @@ export class Multiplayer {
 
 	update( dt ) {
 		const { app, watch, link } = this;
-		this.interact.enabled = this.started && ! app.freeCam;
+		this.interact.enabled = this.started && ! app.freeCam && ! this.kit.lock.active;
 		this.interact.update( dt );
 		for ( const door of this.doors ) updateDoor( door, dt );
 		const now = watch.now();
+		this.remote = follow( this.remote, this.target, dt );
+		this.kit.update( dt, now );
 		if ( this.connected && now >= this.nextMove ) {
 			const { x, y, z } = app.camera.position, { yaw, pitch } = app.freeCam ? app.fly : app.player;
 			const pose = { x, y, z, yaw, pitch, feetY: app.freeCam ? y - 1.62 : app.player.position.y,
@@ -174,18 +182,20 @@ export class Multiplayer {
 			if ( this.tour.tide && this.surge.active && this.surge.tour ) {
 				pose.water = [ this.tour.id, this.tour.modeAt, this.surge.tick ];
 			}
+			this.kit.writePose( pose );
 			link.send( pose, true );
 			this.nextMove = now + .045;
 		}
 		if ( this.connected && now >= this.nextSync ) {
 			link.send( this.guest ? { type: 'ping', sent: now } : watch.snapshot() );
+			this.kit.sync();
 			this.tour.sync();
 			this.nextSync = now + 3;
 		}
-		this.remote = follow( this.remote, this.target, dt );
 		const acrossViews = this.tour.stop === 'tsunami' && ( this.guest || this.tour.following );
 		this.voice.update( dt, this.remote, acrossViews );
-		this.partner.update( dt, this.remote, this.voice.speaking );
+		this.partner.update( dt, this.remote, this.voice.speaking, this.kit.holding );
+		this.kit.laser.update( dt, this.kit.localPoint, this.kit.remotePoint );
 		if ( this.started ) this.panel.update();
 	}
 }

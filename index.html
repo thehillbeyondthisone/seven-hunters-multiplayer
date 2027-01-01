@@ -9,7 +9,7 @@
 		// ?setting=tidewater: the island fishing game this began as (its own loader text and key art)
 		if ( /[?&]setting=tidewater\b/.test( location.search ) ) document.documentElement.classList.add( 'is-tidewater' );
 		// the story itself loads under the chart (public/ui/chart); studies, explorations and VR keep the plain loader
-		else if ( ! /[?&](\w*Preview|playground|disco|devWeapons|simulation|seaDread|vr|bench|nostory)\b/.test( location.search ) ) {
+		else if ( ! /[?&](\w*Preview|playground|disco|simulation|seaDread|vr|bench|nostory)\b/.test( location.search ) ) {
 			document.documentElement.classList.add( new URLSearchParams( location.search ).has( 'story' ) ? 'is-chart' : 'is-sandbox' );
 		}
 	</script>

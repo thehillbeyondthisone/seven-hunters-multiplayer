@@ -1,4 +1,4 @@
-// Serve the sandbox, then run node test/multiplayer-browser.mjs [--local] [--tour] [--crest] [--shots].
+// Serve the sandbox, then run node test/multiplayer-browser.mjs [--local] [--kit] [--tour] [--crest] [--shots].
 // The default uses isolated storage so the two pages must use online signalling.
 // Set MULTIPLAYER_URL to test a deployed build, PLAYWRIGHT_MODULE for a custom install.
 import assert from 'node:assert/strict';
@@ -14,6 +14,8 @@ const hostURL = new URL( process.env.MULTIPLAYER_URL || 'http://127.0.0.1:5220/'
 if ( ! hostURL.searchParams.has( 'scale' ) ) hostURL.searchParams.set( 'scale', '.45' );
 const local = process.argv.includes( '--local' ), shots = process.argv.includes( '--shots' );
 const tour = process.argv.includes( '--tour' ), canRequests = new Map();
+const kit = process.argv.includes( '--kit' );
+if ( kit ) hostURL.searchParams.set( 'devWeapons', '1' ); // never bypass the chest
 const mode = local ? 'local' : 'online';
 const output = join( 'artifacts', 'multiplayer-browser', mode );
 const browser = await chromium.launch( {
@@ -97,6 +99,106 @@ async function capture( suffix ) {
 	await Promise.all( Array.from( pages, ( [ name, page ] ) => page.screenshot( {
 		path: join( output, `${ name }-${ suffix }.png` ), mask: [ page.locator( '[data-crew=link]' ) ], timeout: 10000,
 	} ) ) );
+}
+
+async function verifyKit( host, guest, both ) {
+	const shot = async name => {
+		if ( ! shots ) return;
+		await host.waitForTimeout( 700 );
+		await capture( 'kit-' + name );
+	};
+	const aim = ( page, dx, dz, pitch, yaw ) => page.evaluate( ( { dx, dz, pitch, yaw } ) => {
+		const a = window.__app, s = a.multiplayer, p = s.kit.site;
+		const x = p.x + dx, z = p.z + dz, y = a.terrainData.heightAt( x, z ) + .03;
+		s.moveTo( x, y, z, yaw ?? Math.atan2( dx, dz ), pitch ?? Math.atan2( p.y - y - 1, Math.hypot( dx, dz ) ) );
+		s.panel.collapse( true );
+	}, { dx, dz, pitch, yaw } );
+	step( 'Kit · gate F8 and the old devWeapons shortcut, then approach the railway chest' );
+	await both( async page => {
+		await page.keyboard.press( 'F8' );
+		await page.waitForTimeout( 300 );
+		assert.equal( await page.evaluate( () => !! window.__app.devArmory || window.__app._loadingArmory === true ), false );
+	} );
+	await aim( host, -1.35, -1.95 );
+	await aim( guest, .25, -1.86 );
+	await both( page => page.waitForFunction( () => window.__app.multiplayer.interact.current?.id === 'keeper-chest' ) );
+	await shot( 'chest' );
+
+	step( 'Kit · point at the brass box in both directions and release' );
+	for ( const [ sender, receiver ] of [ [ host, guest ], [ guest, host ] ] ) {
+		await sender.bringToFront();
+		await sender.keyboard.press( '1' );
+		await receiver.waitForFunction( () => {
+			const k = window.__app.multiplayer.kit;
+			return k.laser.remote.visible && k.remotePoint.distanceTo( k.at ) < 1.25;
+		} );
+		await shot( sender === host ? 'laser' : 'turquoise' );
+		await sender.keyboard.press( '1' );
+		await receiver.waitForFunction( () => ! window.__app.multiplayer.kit.laser.remote.visible );
+	}
+
+	step( 'Kit · cancel a pick, retry, solve from the guest and share the opening' );
+	const modal = guest.locator( 'dialog.chest-lock[open]' );
+	await guest.keyboard.press( 'e' );
+	await modal.waitFor();
+	await guest.locator( '[data-lock=set]' ).click();
+	await guest.keyboard.press( 'Escape' );
+	await modal.waitFor( { state: 'hidden' } );
+	assert.ok( await guest.evaluate( () => window.__app.input.enabled && ! window.__app.multiplayer.kit.unlocked ) );
+	await guest.keyboard.press( 'e' );
+	await modal.waitFor();
+	await shot( 'lock' );
+	for ( const key of [ 'ArrowRight', 'ArrowRight', 'Space', 'ArrowLeft', 'Space', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'Space' ] )
+		await guest.keyboard.press( key );
+	await both( page => page.waitForFunction( () => {
+		const s = window.__app.multiplayer;
+		return s.kit.unlocked && s.kit.chest.open === 1 && s.kit.chest.prize.visible && s.voice.micOn && s.app.input.enabled;
+	} ) );
+	await shot( 'unlocked' );
+
+	step( 'Kit · collect separately and see the other keeper fire at practice buoys' );
+	await guest.keyboard.press( 'e' );
+	await guest.waitForFunction( () => window.__app.devArmory?.equipped );
+	await host.waitForFunction( () => window.__app.multiplayer.kit.partnerGun.model );
+	assert.ok( await host.evaluate( () => ! window.__app.multiplayer.kit.claimed && ! window.__app.devArmory ) );
+	await host.keyboard.press( 'e' );
+	await host.waitForFunction( () => window.__app.devArmory?.equipped );
+	await host.keyboard.press( 'F8' );
+	await host.waitForFunction( () => ! window.__app.devArmory.equipped );
+	await aim( host, 3.8, -4.3, -.12, 1.26 );
+	await aim( guest, .3, -4.3, -.14, 0 );
+	await guest.keyboard.press( 'r' );
+	await guest.keyboard.down( 'x' );
+	await host.waitForFunction( () => {
+		const g = window.__app.multiplayer.kit.partnerGun;
+		return g.group.visible && g.buoys.every( b => b.visible ) && g.flash.visible && g.tracers.some( t => t.mesh.visible );
+	} );
+	await shot( 'minigun' );
+	await guest.keyboard.up( 'x' );
+	assert.ok( await guest.evaluate( () => window.__app.devArmory.shots > 0 ) );
+	await guest.keyboard.press( 'F8' );
+	await host.waitForFunction( () => ! window.__app.multiplayer.kit.partnerGun.group.visible );
+
+	step( 'Kit · deploy a flag and a drifting signal, then recall the flag' );
+	await aim( host, 3.1, -5.3, -.04, .86 );
+	await guest.keyboard.press( '2' );
+	await host.waitForFunction( () => window.__app.multiplayer.kit.other.flag.visible );
+	if ( shots ) await host.waitForTimeout( 1800 ); // let the cloth pipeline and temporal history settle
+	await shot( 'flag' );
+	await aim( host, 3.1, -5.3, .72, .16 );
+	await aim( guest, .3, -4.3, .72, 0 );
+	await guest.keyboard.press( '3' );
+	await both( page => page.waitForFunction( () => window.__app.multiplayer.kit.signals[ 1 ].chute.visible ) );
+	await shot( 'flare' );
+	const [ a, b ] = await both( page => page.evaluate( () => window.__app.multiplayer.kit.signals[ 1 ].flare.position.toArray() ) );
+	assert.ok( Math.hypot( ...a.map( ( v, i ) => v - b[ i ] ) ) < 2 );
+	await guest.keyboard.press( '2' );
+	await host.waitForFunction( () => ! window.__app.multiplayer.kit.other.flag.visible );
+	await both( page => page.evaluate( () => {
+		window.__app.multiplayer.place( 'west' );
+		window.__app.multiplayer.panel.collapse( false );
+	} ) );
+	await both( verifyVoice );
 }
 
 async function verifyTour( host, guest, both ) {
@@ -334,6 +436,7 @@ try {
 	}
 	await both( verifyVoice );
 	const hostMic = await host.evaluateHandle( () => window.__app.multiplayer.voice.track );
+	if ( kit ) await verifyKit( host, guest, both );
 	if ( tour ) await verifyTour( host, guest, both );
 
 	step( 'Follow both keepers from the yard to the west landing' );

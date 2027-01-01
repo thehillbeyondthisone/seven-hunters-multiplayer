@@ -675,7 +675,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 			this.settings.timeSpeed = 0;
 			this.playground = new KeeperPlayground( this );
 		}
-		if ( this.flannan && qs.has( 'devWeapons' ) && ! vrPreview && ! this.isMobile ) {
+		if ( ! this.isSandbox && this.flannan && qs.has( 'devWeapons' ) && ! vrPreview && ! this.isMobile ) {
 			await progress( 0.35, 'Unpacking unauthorised keeper equipment…' );
 			await this.toggleDevArmory();
 		}
@@ -1010,19 +1010,26 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 
 	async toggleDevArmory() {
 
-		if ( ! this.flannan || this.isMobile || this.xr?.active || this.isVRPreview ) return;
+		if ( ! this.flannan || ( this.isMobile && ! this.isSandbox ) || this.xr?.active || this.isVRPreview ) return;
+		if ( this.isSandbox && ! this.multiplayer?.kit.claimed ) {
+			this.multiplayer?.kit.use( 'chest' );
+			return;
+		}
 		if ( this.playground?.equipped ) this.playground.toggle();
 		if ( this.devArmory ) { this.devArmory.toggle(); return; }
 		if ( this._loadingArmory ) return;
 		this._loadingArmory = true;
 		try {
-			const { DevArmory } = await import( './dev/DevArmory.js' );
-			this.devArmory = await DevArmory.create( this );
-			this.ui?.ui.toast( 'The Board did not authorise this. Hold left click / X to fire; G summons practice buoys; F8 holsters.', 6000 );
+			if ( this.isSandbox ) this.devArmory = await this.multiplayer.kit.equip();
+			else {
+				const { DevArmory } = await import( './dev/DevArmory.js' );
+				this.devArmory = await DevArmory.create( this );
+				this.ui?.ui.toast( 'The Board did not authorise this. Hold left click / X to fire; G summons practice buoys; F8 holsters.', 6000 );
+			}
 		} catch ( error ) {
 			console.error( 'Dev armory:', error );
 			this.ui?.ui.toast( 'Could not unpack the minigun. Press F8 to retry.' );
-			if ( this.qs.has( 'devWeapons' ) ) throw error;
+			if ( ! this.isSandbox && this.qs.has( 'devWeapons' ) ) throw error;
 		} finally { this._loadingArmory = false; }
 
 	}
@@ -1164,7 +1171,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 
 			// the storm lantern: in your hand unless you are flying, at the signal lamp or at the telescope
 			const st = this.story;
-			const show = ( ! this.freeCam || this.handInView ) && ! ( st && ( st.signal || st.tel > 0.3 || st.cinematic || st.cutsceneReview?.active || st.photography?.capturing ) ) && ! this.devArmory?.canUse() && ! this.playground?.canUse();
+			const show = ( ! this.freeCam || this.handInView ) && ! ( st && ( st.signal || st.tel > 0.3 || st.cinematic || st.cutsceneReview?.active || st.photography?.capturing ) ) && ! this.devArmory?.canUse() && ! this.playground?.canUse() && ! this.multiplayer?.kit.pointing;
 			this.handLamp.update( dt, this.camera, { show, colliders: this.colliders, motion: this.keeperSafety?.state === 'braced' || this.settings.cameraBob === false ? .35 : this.keeperSafety?.state === 'swept' ? .65 : 1 } );
 			const fl = this.localLights.flashlight;
 			updateHandLampLight( fl, this.handLamp, this.flannan ? handLampBounds( this.handLamp.lightPosition ) : null, dt );

@@ -1,5 +1,6 @@
 import './crew.css';
 import './tour/tour.css';
+import './kit/chest-lock.css';
 import { weatherOptions, lightOptions } from './Watch.js';
 
 const wave = '<svg viewBox="0 0 32 20" width="25" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1 9q4 3 8 0c6-5 7-10 15-6-6-1-8 10 7 6M1 15q4 3 8 0t8 0 7 0 7 0"/></svg>';
@@ -33,6 +34,10 @@ export class CrewPanel {
 				<svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1 17 18 10 14 3 18Z" fill="currentColor"/></svg>
 				<span></span>
 			</div>
+			<div class="crew-bearing crew-pointer" hidden>
+				<svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 12 10 3 19 12 10 9Z" fill="currentColor"/><circle cx="10" cy="15" r="2.5" fill="currentColor"/></svg>
+				<span></span>
+			</div>
 			<div class="crew-details">
 				<div class="crew-notice" aria-live="polite">Explore alone or share a private invite.</div>
 				<div class="crew-row">
@@ -51,12 +56,20 @@ export class CrewPanel {
 				<button data-crew="wave">${ wave }<span>Launch tsunami</span></button>
 				<div class="crew-label">Move to</div>
 				<div class="crew-row" data-group="place"></div>
+				<div class="crew-label">Keeper’s kit</div>
+				<div class="crew-row crew-kit">
+					<button data-crew="laser" title="Toggle a shared pointer at the centre of your view"><kbd>1</kbd>Laser</button>
+					<button data-crew="flag" title="Plant or retrieve your wind pennant"><kbd>2</kbd><span>Flag</span></button>
+					<button data-crew="flare" title="Send a signal flare overhead"><kbd>3</kbd>Flare</button>
+				</div>
+				<button data-crew="chest"><svg width="14" height="16" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 8V6a4 4 0 1 1 8 0v2M8 11v3"/><rect x="2" y="8" width="12" height="9" rx="1.5"/></svg><span>Find the west railway chest</span></button>
 				<footer>${ app.isMobile ? 'Tap the header to fold the controls.' : 'Click sea to look · Esc releases cursor<br>F fly &nbsp; E doors &nbsp; L lamp &nbsp; V mic &nbsp; B panel' }</footer>
 			</div>
 			<div class="crew-front" hidden><span></span><progress max="1"></progress></div>`;
 		document.body.append( root );
 		this.message = root.querySelector( '.crew-notice' );
 		this.bearing = root.querySelector( '.crew-bearing' );
+		this.pointer = root.querySelector( '.crew-pointer' );
 		this.front = root.querySelector( '.crew-front' );
 		this.controls = Object.fromEntries( [ ...root.querySelectorAll( '[data-crew]' ) ].map( node => [ node.dataset.crew, node ] ) );
 		const c = this.controls;
@@ -69,6 +82,7 @@ export class CrewPanel {
 		c.mic.onclick = () => this.toggleMic();
 		c.wave.onclick = () => session.action( 'wave', session.watch.wave === null );
 		c.fold.onclick = () => this.collapse( ! this.folded );
+		for ( const name of [ 'laser', 'flag', 'flare', 'chest' ] ) c[ name ].onclick = () => session.kit.use( name );
 		const group = ( name, values, labels ) => {
 			const row = root.querySelector( '[data-group=' + name + ']' );
 			return values.map( ( value, i ) => {
@@ -158,6 +172,21 @@ export class CrewPanel {
 
 	update() {
 		const { voice, surge, remote, app } = this.session, c = this.controls;
+		const kit = this.session.kit, flag = !! kit.own.flag.visible;
+		if ( c.laser.ariaPressed !== String( kit.pointing ) ) c.laser.ariaPressed = String( kit.pointing );
+		if ( c.flag.ariaPressed !== String( flag ) ) c.flag.ariaPressed = String( flag );
+		text( c.flag.lastElementChild, flag ? 'Recall' : 'Flag' );
+		c.chest.firstElementChild.style.display = kit.unlocked ? 'none' : '';
+		text( c.chest.lastElementChild, kit.claimed ? ( app.devArmory?.equipped ? 'Holster minigun' : 'Equip minigun' ) + ( app.isMobile ? '' : '  ·  F8' ) :
+			kit.unlocked ? 'Chest open · Collect your minigun' : 'Find the west railway chest' );
+		this.pointer.hidden = ! kit.remotePoint;
+		if ( kit.remotePoint ) {
+			const eye = app.camera.position, p = kit.remotePoint;
+			const angle = ( app.freeCam ? app.fly : app.player ).yaw - Math.atan2( eye.x - p.x, eye.z - p.z );
+			this.pointer.firstElementChild.style.transform = 'rotate(' + angle + 'rad)';
+			this.pointer.style.color = this.session.guest ? '#ffa99a' : '#69f5df';
+			text( this.pointer.lastElementChild, 'Friend’s laser · ' + Math.round( eye.distanceTo( p ) ) + ' m' );
+		}
 		const mute = ! voice.micOn;
 		text( c.mic.lastElementChild, voice.pending ? 'Cancel' : mute ? 'Mic off' : 'Mic on' );
 		if ( c.mic.ariaPressed !== String( ! mute ) ) c.mic.ariaPressed = String( ! mute );

@@ -49,6 +49,21 @@ export class DevArmory {
 		el.id = 'dev-armory';
 		el.style.cssText = 'position:fixed;left:24px;bottom:24px;z-index:90;padding:15px 19px;border:1px solid #ffa84d77;border-radius:5px;background:#151c22e8;color:#f4e4cb;font:12px/1.7 monospace;pointer-events:none;max-width:310px;box-shadow:0 8px 24px #0006';
 		el.innerHTML = '<div style="color:#ffae57;font-size:10px;letter-spacing:2px">UNAUTHORISED KEEPER EQUIPMENT</div><strong style="font-size:18px">The Keeper’s Minigun</strong><div data-status></div><div style="height:3px;background:#494037;margin:9px 0"><div data-spin style="height:3px;background:#ffac51;width:0"></div></div><div>Hold left click / X · fire<br>G · summon / reset practice buoys<br>F8 · holster / equip</div><div style="color:#acb4bb;margin-top:8px">Infinite ammunition. Zero historical accuracy.</div>';
+		if ( this.app.isSandbox ) {
+			el.style.cssText = '';
+			el.innerHTML = '<strong>The Keeper’s Minigun</strong><div data-spin></div><div data-status></div>';
+			if ( this.app.isMobile ) {
+				el.innerHTML += '<button>Hold to fire</button> <button>Buoys</button> <button>Holster</button>';
+				const [ fire, reset, holster ] = el.querySelectorAll( 'button' );
+				fire.onpointerdown = e => {
+					fire.setPointerCapture( e.pointerId );
+					this.app.input.setTouchKey( 'KeyX', true );
+				};
+				fire.onlostpointercapture = () => this.app.input.setTouchKey( 'KeyX', false );
+				reset.onclick = () => this.resetTargets();
+				holster.onclick = () => this.toggle();
+			} else el.innerHTML += '<div>Hold click or X to fire · R buoys · F8 holster</div>';
+		}
 		this.status = el.querySelector( '[data-status]' ); this.spinBar = el.querySelector( '[data-spin]' );
 		document.body.appendChild( el );
 		this.crosshair = document.createElement( 'div' );
@@ -66,7 +81,7 @@ export class DevArmory {
 
 	canUse() {
 		const a = this.app, s = a.story, ui = a.ui?.ui;
-		return this.equipped && a.input.enabled && ! a.devMenu?.open && ! a.isMobile && ! a.xr?.active && ! ui?._start && ! ui?.photoMode
+		return this.equipped && a.input.enabled && ! a.devMenu?.open && ( ! a.isMobile || a.isSandbox ) && ! a.xr?.active && ! ui?._start && ! ui?.photoMode
 			&& ! ( s && ( s.paused || s.ui.open || s.signal || s.tel > 0.05 || s.aboard ) );
 	}
 
@@ -90,7 +105,7 @@ export class DevArmory {
 		const usable = this.canUse(), input = this.app.input;
 		if ( this._resetPending ) { this._resetPending = false; this.resetTargets(); }
 		const visible = usable && ( ! this.app.freeCam || this.app.handInView );
-		if ( usable && input.hit( 'KeyG' ) ) this.resetTargets();
+		if ( usable && input.hit( this.app.isSandbox ? 'KeyR' : 'KeyG' ) ) this.resetTargets();
 		const trigger = visible && ! window.__ui?.isPointerOverUI && ( ( input.locked && input.mouseDown ) || input.down( 'KeyX' ) );
 		this.spin = Math.max( 0, Math.min( 1, this.spin + dt * ( trigger ? 2.5 : - 1.6 ) ) );
 		const firing = trigger && this.spin >= 0.8;
@@ -147,6 +162,7 @@ export class DevArmory {
 		const hit = traceWeapon( this.app.camera.position, this.direction, {
 			colliders: this.app.colliders, terrain: this.app.terrainData, targets: this.targets.filter( t => t.mesh.visible ), seaLevel: G.seaLevel.value,
 		} );
+		this.impact = hit.point;
 		// Start the beam before nearby walls rather than letting the view model shoot through them.
 		const start = hit.distance < 1.2 ? this.app.camera.position : this.muzzle;
 		const t = this.tracers[ this._tracer ++ % this.tracers.length ];

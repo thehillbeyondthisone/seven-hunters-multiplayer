@@ -1,0 +1,166 @@
+.chest-lock {
+	--brass: conic-gradient(from 12deg, #976237, #ffd690 8%, #a1683d 15%, #6b4123 23%, #ddb06b 34%, #fff1be 41%, #aa7140 50%, #664122 58%, #dda766 66%, #866039 77%, #f8cf82 87%, #fff0bb 92%, #976237);
+	--mint: #92ffdb;
+	width: min(592px, 100vw - 28px); max-width: none; max-height: calc(100dvh - 24px);
+	margin: auto; padding: 28px 38px 20px; box-sizing: border-box; overflow: auto;
+	background:
+		radial-gradient(ellipse at 50% 44%, transparent 29%, #031117b3 96%),
+		repeating-linear-gradient(118deg, #94ffe703 0 1px, transparent 1px 4px),
+		linear-gradient(160deg, #164549, #102c33 43%, #0a242b 85%, #12383e);
+	border: 2px solid #c09555; border-radius: 12px;
+	box-shadow: 0 24px 90px #010808b3, 0 0 0 3px #2a2119, inset 0 0 0 5px #0a1d20, inset 0 0 0 6px #a17e48, inset 0 0 36px #0008;
+	font: 500 14px/1.45 Inter, system-ui, sans-serif;
+	color: #f0e7ce; text-align: center; user-select: none; -webkit-user-select: none;
+	overscroll-behavior: contain; scrollbar-width: thin;
+}
+.chest-lock::backdrop { background: #020e14af; backdrop-filter: blur(5px); }
+.chest-lock::before, .chest-lock::after {
+	content: ""; position: absolute; left: 13px; right: 13px; height: 9px; pointer-events: none;
+	background: var(--brass) left / 9px 9px no-repeat, var(--brass) right / 9px 9px no-repeat;
+	clip-path: polygon(0 50%, 4.5px 0, 9px 50%, calc(100% - 9px) 50%, calc(100% - 4.5px) 0, 100% 50%, calc(100% - 4.5px) 100%, calc(100% - 9px) 50%, 9px 50%, 4.5px 100%);
+}
+.chest-lock::before { top: 13px; }
+.chest-lock::after { bottom: 13px; }
+.chest-lock button {
+	font: inherit; color: inherit; cursor: pointer; touch-action: manipulation;
+	appearance: none; background: none; padding: 0; border: none; border-radius: 5px;
+	-webkit-tap-highlight-color: transparent;
+}
+.chest-lock button:focus-visible { outline: 2px solid var(--mint); outline-offset: 4px; }
+.chest-lock button:disabled { opacity: 1; cursor: default; }
+.ward-progress {
+	display: flex; align-items: center; justify-content: center; gap: 14px;
+	text-transform: uppercase; color: #eec387; font-size: 11px; letter-spacing: .21em; font-weight: 650;
+}
+.ward-progress::before, .ward-progress::after {
+	content: ""; width: 65px; height: 7px;
+	background: linear-gradient(90deg, transparent, #e9ba70);
+	clip-path: polygon(0 40%, 89% 40%, 94% 0, 100% 50%, 94% 100%, 89% 60%, 0 60%);
+}
+.ward-progress::after { transform: scaleX(-1); }
+.chest-lock h2 {
+	font: normal clamp(26px, 6vw, 38px)/1.15 'IM Fell English', Georgia, serif;
+	margin: 7px 0 6px; color: #fff1ce; text-shadow: 0 2px 1px #0007;
+}
+.ward-hint { color: #ceded8; text-wrap: balance; }
+.ward-hint.missed { color: #ffce9b; }
+.ward-dials { display: flex; justify-content: space-between; gap: 5%; margin: 36px 0 24px; }
+.chest-lock [data-ward] { flex: 1; min-width: 0; }
+.ward-face {
+	display: block; position: relative; width: 100%; aspect-ratio: 1;
+	border-radius: 50%; background: var(--brass);
+	box-shadow: 0 4px 0 #4e3425, 0 6px 0 #100e0b, 0 9px 12px #0008, 0 0 0 2px #050f12, inset 0 1px 1px #ffecad;
+}
+.ward-face::before, .ward-face::after, .ward-hub {
+	content: ""; position: absolute; inset: 4%; border-radius: 50%;
+}
+.ward-face::before {
+	background: radial-gradient(circle at 65% 73%, #235254, #0c232a 67%, #102f34);
+	box-shadow: inset 0 0 0 1px #624732, inset 1px 4px 7px #020d13;
+}
+.ward-face::after {
+	inset: -6% auto auto 45%; width: 10%; aspect-ratio: 1; transform: rotate(45deg); border-radius: 1px;
+	background: conic-gradient(from 45deg, #6affce 25%, #169583 25% 50%, #48d7af 50% 75%, #ceffea 75%);
+	box-shadow: 0 0 0 2px #99632f, 0 0 0 3px #ffda88, 0 0 13px #00f5c373;
+}
+.ward-face svg { position: absolute; width: 100%; height: 100%; inset: 0; color: #cbac70; }
+.ward-needle {
+	transform: rotate(var(--bearing)); transform-origin: 0 0;
+	transition: transform .19s cubic-bezier(.18,.88,.32,1.24); filter: drop-shadow(1px 2px 2px #0009);
+}
+.ward-hub {
+	inset: 34%; background: var(--brass);
+	box-shadow: inset 0 1px 0 #fff2ad, 0 2px 4px 1px #020e10;
+}
+.ward-hub svg {
+	inset: 9%; width: 82%; height: 82%; color: #ffe5a6; background: radial-gradient(at top left, #215259, #041920);
+	border-radius: 50%; box-shadow: inset 1px 2px 3px #071118cc;
+}
+.ward-name {
+	display: inline-flex; align-items: center; gap: 6px; margin-top: 17px;
+	font-size: 12px; letter-spacing: .16em; color: #a8bebc; text-transform: uppercase;
+}
+[data-ward][aria-pressed=true] .ward-face {
+	outline: 1px solid #ffcf77; outline-offset: 5px;
+	box-shadow: 0 0 24px #eda24a73, 0 4px 0 #5d3a1c, 0 6px 6px #070c0d, inset 0 1px 1px #ffecad;
+}
+[data-ward][aria-pressed=true] .ward-name { color: #ffda8e; font-weight: 700; }
+[data-ward][aria-pressed=true] .ward-name::before, [data-ward][aria-pressed=true] .ward-name::after {
+	content: ""; width: 5px; height: 5px; background: currentColor; transform: rotate(45deg);
+}
+[data-ward].aligned .ward-face { outline-color: var(--mint); box-shadow: 0 0 22px #72ffd669, 0 4px 0 #164c4a; }
+[data-ward].aligned .ward-face::after { box-shadow: 0 0 0 2px #56ffc9, 0 0 16px 4px #6fffd1bf; }
+[data-ward].aligned .ward-name, [data-ward].aligned .ward-hub svg { color: var(--mint); }
+[data-ward]:disabled .ward-name::before { content: "✓"; font-size: 14px; line-height: 1; }
+.ward-actions { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 12px; }
+.ward-actions button {
+	display: flex; justify-content: center; align-items: center; gap: 9px; min-height: 46px; font-weight: 600;
+	background: linear-gradient(#314e50, #193437); border: 1px solid #71817b;
+	box-shadow: inset 0 1px 1px #fff2, 0 3px 1px #021114;
+}
+.ward-actions button span { font-size: 24px; color: #e9c488; line-height: 1; }
+.ward-actions [data-lock=set] {
+	background: linear-gradient(#ffe6a6, #e7b86e); color: #302418; border: 1px solid #ffdb98;
+	box-shadow: inset 0 0 0 3px #d1a05e, 0 3px 0 #674429; font-weight: 750;
+}
+.chest-lock.ready [data-lock=set] {
+	background: linear-gradient(#c7ffea, #71dbb5); border-color: #c2ffe2; color: #0a302b;
+	box-shadow: inset 0 0 0 3px #68c5a1, 0 3px 0 #286756;
+}
+.ward-actions button:active { transform: translateY(2px); box-shadow: none; }
+.chest-lock footer, .ward-keys, .chest-lock [data-lock=cancel] {
+	display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.chest-lock footer { margin-top: 17px; font-size: 12px; color: #aac2bf; }
+.chest-lock kbd {
+	font: 500 12px/1.45 system-ui, sans-serif; color: #dfebe5; padding: 0 5px;
+	border: 1px solid #a8c8c666; border-bottom-width: 2px; border-radius: 4px;
+}
+.ward-keys kbd:not(:first-child) { margin-left: 10px; }
+.chest-lock [data-lock=cancel] { min-height: 38px; color: #eee1c4; padding: 0 4px; }
+.ward-touch { display: none; }
+@media (hover: hover) {
+	.chest-lock button:enabled:hover { filter: brightness(1.15); }
+	.chest-lock [data-lock=cancel]:hover { text-decoration: underline; }
+}
+@media (pointer: coarse), (max-width: 500px) {
+	.ward-keys, .chest-lock kbd { display: none; }
+	.ward-touch { display: block; }
+	.chest-lock [data-lock=cancel] { min-height: 44px; padding: 0 8px; font-size: 14px; }
+}
+@media (max-width: 550px) {
+	.chest-lock { padding: 24px 20px 12px; }
+	.ward-hint { font-size: 13px; min-height: 2.9em; display: grid; place-items: center; }
+	.ward-dials { gap: 6%; margin: 22px 0 18px; }
+	.ward-name { font-size: 11px; letter-spacing: .1em; gap: 4px; }
+	.ward-progress { gap: 8px; font-size: 10px; }
+	.ward-progress::before, .ward-progress::after { width: 36px; }
+	.ward-actions { gap: 6px; }
+	.ward-actions button { gap: 5px; font-size: 13px; }
+	.ward-actions button span { font-size: 18px; }
+	.chest-lock footer { margin-top: 9px; }
+}
+@media (max-height: 500px) {
+	.chest-lock { width: min(464px, 100vw - 22px); padding: 15px 24px 10px; }
+	.chest-lock h2 { margin: 2px 0; font-size: 24px; }
+	.ward-hint { font-size: 12px; min-height: 0; }
+	.ward-dials { margin: 18px auto 10px; max-width: min(93%, 93dvh); gap: 7%; }
+	.ward-name { margin-top: 10px; font-size: 10px; }
+	.ward-actions button { min-height: 42px; }
+	.chest-lock footer { margin-top: 4px; }
+}
+@media (max-height: 350px) {
+	.ward-progress { display: none; }
+	.ward-dials { margin: 15px auto 8px; max-width: 85dvh; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.ward-needle { transition: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+	.ward-hint.missed + .ward-dials [aria-pressed=true] .ward-face { animation: ward-slip .24s ease-out; }
+	@keyframes ward-slip {
+		25% { transform: translateX(-4px); }
+		50% { transform: translateX(3px); }
+		75% { transform: translateX(-1px); }
+	}
+}

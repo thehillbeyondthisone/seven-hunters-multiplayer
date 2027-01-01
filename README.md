@@ -25,6 +25,20 @@ Either keeper can change the light and weather, work the doors and gates, or sta
 
 For a good view, select **West landing** and **Launch tsunami**. Watch the water pull back, then take flight before the main crest. Three pulses approach from slightly different directions over 70 seconds. The middle one can flood the station. The heights are fictional offshore inputs for this experiment. Local rendering, individual swells and spray can vary between machines. Mobile uses a lighter water renderer without the tsunami simulation.
 
+## Keeper’s kit
+
+Use the island panel or the number keys while walking. Both keepers can use the tools at once, including during a tour.
+
+| Key | Tool | How it works |
+| --- | --- | --- |
+| **1** | Laser | Toggle a beam aimed at the centre of the view. The host points in coral and the guest in turquoise. The second arrow gives the bearing and distance to your friend’s spot. |
+| **2** | Flag | Plant a wind pennant a few steps in front of you. Press again to recall it. |
+| **3** | Signal flare | Send up a bright star that drifts down under a striped parachute for about 13 seconds. Look up. |
+
+**A railway secret.** Follow the track uphill from West landing and search the hauling shed’s trackside wall. Look at the chest and press **E**. Turn each brass needle toward its jewel with **← →**, then press **Space** to set it. The dials also work by touch. A slip gives you a hint and keeps your progress. **Esc** backs out.
+
+Either keeper can open the chest for the pair. Each keeper must then come to the chest and press **E** to take their own [minigun](public/models/dev-weapons/CREDITS.md). Hold **X** or the captured left mouse button to spin up and fire. **R** places seven practice buoys and **F8** holsters or equips the minigun. You can see each other’s shots and buoys. Each keeper controls their own targets and neither keeper can be hurt. The chest stays open for the current island session. Reloading the host page starts a fresh hunt.
+
 ## Guide a developer tour
 
 Press **Esc** to release the mouse and choose **Guide tour** in the island panel. You can rehearse solo. When a friend is connected, they can choose **Join tour** or stay where they are and join later. The guide picks the stop with **Next**, **Back** or the location menu. Either keeper can change the demonstration for both players.
@@ -73,5 +87,6 @@ Use Node 22.12+ and run `npm ci`, then `npm run dev`. Run `npm run build` for a 
 - `npm run test:multiplayer` checks the shared state, timing, microphone lifecycle, water simulation and character rig. The character test uses headless WebGPU.
 - `npm run test:tour` checks invitations, shared discoveries, audio routing, tsunami playback and cross-section, timber materials, the animated skeleton, water grid and lanterns. The last four checks use headless WebGPU.
 - `npm run test:multiplayer:browser -- --tour` adds a visit to all six stops to the browser test below.
+- `npm run test:kit` checks the equipment, chest, lock and beam. Add `--kit` to the browser test to try both pointers, the guest unlock, both pickups, shooting, flags and a parachute flare.
 - Serve the game and set `MULTIPLAYER_URL` to its URL. With Chrome and Playwright available, `npm run test:multiplayer:browser` runs two isolated browser contexts with simulated microphones. Add `-- --local` to exercise the same-browser path without MQTT. The default test URL is `http://127.0.0.1:5220/`.
 - [Original game notes](STORY.md) · [Credits](CREDITS.md) · [License](LICENSE)

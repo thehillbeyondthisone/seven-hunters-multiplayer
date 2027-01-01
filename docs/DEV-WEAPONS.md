@@ -5,7 +5,12 @@ downloadable Sketchfab minigun model, representing a real type of rotary machine
 guided the spin-up, rotating barrel cluster, continuous fire, muzzle flash, brass ejection and tracers.
 The model is credited under CC BY 4.0 in `public/models/dev-weapons/CREDITS.md`.
 
-Run `start.bat`, then open **http://127.0.0.1:5189/?devWeapons&devTargets** for island exploration
+In **Two Keepers**, the railway chest must be opened and the minigun collected first.
+The multiplayer controls are in the [keeper’s kit guide](../README.md#keepers-kit).
+
+## Single-player development mode
+
+Run `start.bat`, then open **http://127.0.0.1:5189/?nostory&devWeapons&devTargets** for island exploration
 with the weapon equipped and seven practice buoys. This route opens no story or saved watch.
 
 During an ordinary desktop session, **backtick (`)** opens the simulation debug menu, where
